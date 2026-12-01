@@ -24,8 +24,8 @@
 }
 
 .screen--enter .kicker {
-  color: rgba(240, 232, 216, 0.8);
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+  color: var(--ink-faint);
+  text-shadow: none;
 }
 
 .screen--enter .enter-head,
