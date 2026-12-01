@@ -1,22 +1,34 @@
-// 墨馆后端 · 应用组装（HTTP 服务 + 路由 + 限流 + 静态托管）
+// 墨馆后端 · 应用组装（HTTP 服务 + v1/v2 路由 + 限流 + 静态托管）
 // 设计：createApp() 可注入配置（测试用临时 DATA_DIR + 端口 0）；index.mjs 负责 CLI 与环境变量。
+// v2：SQLite 存储（server/db.mjs + store.mjs）、报告/历史/导出/删除/管理/墨侍路由（routes-v2.mjs）。
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { resolveConfig, SERVER_VERSION } from './config.mjs';
 import { content, contentVersion, sceneIdSet } from './content.mjs';
-import { HttpError, sendError, sendJson, sendUnknownError } from './http-util.mjs';
+import {
+  HttpError,
+  sendError,
+  sendJson,
+  sendUnknownError,
+  readJsonBody,
+  readRequestId,
+  clientIp
+} from './http-util.mjs';
 import { applySecurityHeaders } from './security.mjs';
 import { createRateLimiter, createNoopLimiter } from './ratelimit.mjs';
 import { openStore, toPublicRecord, toDetailRecord, imageUrlFor, imageTypeOf } from './store.mjs';
 import { createStaticHandler } from './static.mjs';
 import { sha256Hex, isWebpMagic, isPngMagic } from './media.mjs';
 import { validateScrollPayload, payloadFingerprint } from './validate.mjs';
+import { createV2Routes } from './routes-v2.mjs';
+import { loadAgentService, createAgentBridge } from './agent-bridge.mjs';
 
 const ID_PATTERN = /^[A-Za-z0-9-]{4,80}$/;
 const IDEM_HASH_PREFIX = 'idem:';
 const IMAGE_ROUTE = /^\/api\/scrolls\/([^/]+)\/image\.(webp|png)$/;
 const DETAIL_ROUTE = /^\/api\/scrolls\/([^/]+)$/;
-const HARD_BODY_CAP_FACTOR = 8;
+
+export { clientIp };
 
 export function buildDisplayUrl(host, port) {
   let displayHost = host;
@@ -24,24 +36,6 @@ export function buildDisplayUrl(host, port) {
   else if (host === '::' || host === '::0') displayHost = '[::1]';
   else if (host.includes(':') && !host.startsWith('[')) displayHost = `[${host}]`;
   return `http://${displayHost}:${port}`;
-}
-
-/** 默认取 socket IP；仅 TRUST_PROXY=1 时信任 x-forwarded-for 第一跳 */
-export function clientIp(req, trustProxy) {
-  if (trustProxy) {
-    const forwarded = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-    if (typeof raw === 'string' && raw.trim().length > 0) {
-      const first = raw.split(',')[0].trim();
-      if (first.length > 0) return first.slice(0, 100);
-    }
-  }
-  const socketAddress = req.socket?.remoteAddress ?? 'unknown';
-  return socketAddress.startsWith('::ffff:') ? socketAddress.slice(7) : socketAddress;
-}
-
-function stripBom(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 function parseListLimit(raw, config) {
@@ -80,33 +74,10 @@ function decodeIdSegment(raw) {
   return decoded;
 }
 
-/** 读取请求体；超过 limit 后继续排空连接，再返回 413（避免客户端 socket 重置） */
-async function readBody(req, limit) {
-  const hardCap = limit * HARD_BODY_CAP_FACTOR;
-  const chunks = [];
-  let total = 0;
-  let overflow = false;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > hardCap) {
-      req.destroy();
-      throw new HttpError(413, 'payload_too_large', '请求体过大');
-    }
-    if (total > limit) {
-      overflow = true;
-      chunks.length = 0;
-      continue;
-    }
-    chunks.push(chunk);
-  }
-  if (overflow) throw new HttpError(413, 'payload_too_large', `请求体上限 ${limit} 字节（4MB）`);
-  if (total === 0) throw new HttpError(400, 'invalid_body', '请求体为空');
-  return Buffer.concat(chunks, total);
-}
-
 /**
  * 创建应用（不监听）。测试与 CLI 共用。
- * @param {{env?: Record<string,string|undefined>, argv?: string[], now?: () => number, logger?: Console} & Record<string, unknown>} [options]
+ * @param {{env?: Record<string,string|undefined>, argv?: string[], now?: () => number, logger?: Console,
+ *          agentService?: {mode?: string, chat: Function}|null, agentLoaded?: boolean} & Record<string, unknown>} [options]
  */
 export async function createApp(options = {}) {
   const {
@@ -114,16 +85,34 @@ export async function createApp(options = {}) {
     argv = [],
     now = () => Date.now(),
     logger = console,
+    agentService = null,
+    agentLoaded = false,
     ...configOverrides
   } = options ?? {};
   const config = resolveConfig({ env, argv, overrides: configOverrides });
-  const store = await openStore({ dataDir: config.dataDir, logger });
-  const limiters = config.rateLimitEnabled
-    ? {
-        save: createRateLimiter({ ...config.saveLimit, name: 'save' }),
-        read: createRateLimiter({ ...config.readLimit, name: 'read' })
-      }
-    : { save: createNoopLimiter('save'), read: createNoopLimiter('read') };
+  const store = await openStore({ dataDir: config.dataDir, logger, now, pepper: config.clientHashPepper });
+  store.setMeta('schema_version', '2.0.0');
+  store.setMeta('content_version', contentVersion);
+  store.setMeta('app_version', SERVER_VERSION);
+  if (!store.getMeta('db_created_at')) store.setMeta('db_created_at', new Date(now()).toISOString());
+
+  const limiters = {
+    save: config.rateLimitEnabled ? createRateLimiter({ ...config.saveLimit, name: 'save' }) : createNoopLimiter('save'),
+    read: config.rateLimitEnabled ? createRateLimiter({ ...config.readLimit, name: 'read' }) : createNoopLimiter('read'),
+    report: config.rateLimitEnabled ? createRateLimiter({ ...config.reportLimit, name: 'report' }) : createNoopLimiter('report'),
+    agent: config.rateLimitEnabled ? createRateLimiter({ ...config.agentLimit, name: 'agent' }) : createNoopLimiter('agent')
+  };
+
+  let agentBridge;
+  if (agentService && typeof agentService.chat === 'function') {
+    agentBridge = createAgentBridge({ config, logger, service: agentService, loaded: agentLoaded });
+  } else {
+    const loaded = await loadAgentService({ config, logger, env });
+    agentBridge = createAgentBridge({ config, logger, service: loaded.service, loaded: loaded.loaded });
+  }
+
+  const v2 = createV2Routes({ config, store, limiters, logger, now, agent: agentBridge });
+
   const serveStatic = config.noStatic
     ? null
     : createStaticHandler({ publicDir: config.publicDir, content, logger });
@@ -169,7 +158,15 @@ export async function createApp(options = {}) {
       mode: 'server',
       serverVersion: SERVER_VERSION,
       contentVersion,
-      features: { static: !config.noStatic, rateLimit: config.rateLimitEnabled },
+      db: 'sqlite',
+      features: {
+        static: !config.noStatic,
+        rateLimit: config.rateLimitEnabled,
+        reports: true,
+        agent: true,
+        llm: agentBridge.llmEnabled,
+        admin: Boolean(config.adminToken)
+      },
       time: createdAtNow()
     };
   }
@@ -186,23 +183,37 @@ export async function createApp(options = {}) {
     };
   }
 
+  function scrollFingerprint(record) {
+    return payloadFingerprint(
+      {
+        schemaVersion: record.schemaVersion,
+        clientHash: record.clientHash,
+        sceneId: record.sceneId,
+        mood: record.mood,
+        pre: record.pre,
+        post: record.post,
+        ink: record.ink,
+        image: { sha256: record.image?.sha256 ?? '' }
+      },
+      record.clientHash
+    );
+  }
+
   function replayScroll(req, res, record, fingerprint) {
-    if (typeof record.payloadHash === 'string' && record.payloadHash.length > 0 && record.payloadHash !== fingerprint) {
+    if (scrollFingerprint(record) !== fingerprint) {
       throw new HttpError(409, 'idempotency_conflict', '同一 Idempotency-Key 提交了不同内容');
     }
     sendJson(req, res, 200, createdPayload(record), { headers: { 'Idempotent-Replay': 'true' } });
   }
 
-  function buildRecord(normalized, { idemHash, fingerprint }) {
+  function buildRecord(normalized, { idemHash, fingerprint, clientHash }) {
     const id = crypto.randomUUID();
     return {
-      v: 1,
       id,
       schemaVersion: normalized.schemaVersion,
       contentVersion,
       serverVersion: SERVER_VERSION,
-      clientId: normalized.clientId, // 匿名本机 ID，无 PII（见 docs/API.md 隐私边界）
-      clientIdHash: normalized.clientIdHash,
+      clientHash, // 只存 sha256(pepper+clientId) 前 32 hex；数据库不存原始 clientId
       sceneId: normalized.sceneId,
       mood: normalized.mood,
       pre: normalized.pre,
@@ -216,7 +227,9 @@ export async function createApp(options = {}) {
         sha256: normalized.image.sha256
       },
       idemHash,
-      payloadHash: fingerprint,
+      fingerprint,
+      reportId: null,
+      consentStore: true,
       createdAt: createdAtNow()
     };
   }
@@ -230,25 +243,27 @@ export async function createApp(options = {}) {
     if (idemKey.length > 200) {
       throw new HttpError(400, 'invalid_idempotency_key', 'Idempotency-Key 最长 200 字符');
     }
-    const mediaType = String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
-    if (mediaType !== 'application/json') {
-      throw new HttpError(415, 'unsupported_media_type', 'Content-Type 必须是 application/json');
-    }
-
-    const raw = await readBody(req, config.maxBodyBytes);
-    let body;
-    try {
-      body = JSON.parse(stripBom(raw.toString('utf8')));
-    } catch {
-      throw new HttpError(400, 'invalid_json', '请求体不是合法 JSON');
-    }
-
+    const body = await readJsonBody(req, { limit: config.maxBodyBytes });
     const normalized = validateScrollPayload(body, {
       maxImageBytes: config.maxImageBytes,
-      maxInkValue: config.maxInkValue
+      maxInkValue: config.maxInkValue,
+      maxNestedDepth: config.maxNestedDepth
     });
+    const clientHash = store.clientHashOf(normalized.clientId);
     const idemHash = sha256Hex(`${IDEM_HASH_PREFIX}${idemKey}`);
-    const fingerprint = payloadFingerprint(normalized);
+    const fingerprint = payloadFingerprint(
+      {
+        schemaVersion: normalized.schemaVersion,
+        clientHash,
+        sceneId: normalized.sceneId,
+        mood: normalized.mood,
+        pre: normalized.pre,
+        post: normalized.post,
+        ink: normalized.ink,
+        image: { sha256: normalized.image.sha256 }
+      },
+      clientHash
+    );
 
     const existing = store.findByIdem(idemHash);
     if (existing) {
@@ -262,7 +277,7 @@ export async function createApp(options = {}) {
       return;
     }
 
-    const record = buildRecord(normalized, { idemHash, fingerprint });
+    const record = buildRecord(normalized, { idemHash, fingerprint, clientHash });
     const task = store.save({ record, imageBuffer: normalized.image.buffer });
     inflight.set(idemHash, task);
     let saved;
@@ -339,6 +354,16 @@ export async function createApp(options = {}) {
     }
     const pathname = url.pathname;
     const method = req.method === 'HEAD' ? 'GET' : req.method;
+    const requestId = readRequestId(req);
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      // 日志脱敏：只记方法/路径/状态/时长/请求 ID，绝不记 body、clientId、note
+      if (pathname.startsWith('/api/')) {
+        logger?.info?.(`[ink-museum] ${req.method} ${pathname} ${res.statusCode} ${Date.now() - startedAt}ms rid=${requestId}`);
+      }
+    });
 
     try {
       if (pathname === '/api/health') {
@@ -383,6 +408,8 @@ export async function createApp(options = {}) {
         if (!passReadLimit(req, res)) return;
         return handleDetail(req, res, detailMatch[1]);
       }
+      // v2 路由（报告/历史/导出/删除/墨侍/管理端）
+      if (await v2.handle(req, res, url, method)) return;
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         return sendError(req, res, 404, 'not_found', '没有这个接口');
       }
@@ -463,6 +490,7 @@ export async function createApp(options = {}) {
         server.closeIdleConnections?.();
       });
     }
+    await store.flush();
     await store.close();
   }
 
@@ -472,6 +500,7 @@ export async function createApp(options = {}) {
     content,
     store,
     limiters,
+    agent: agentBridge,
     listen,
     close,
     get port() {

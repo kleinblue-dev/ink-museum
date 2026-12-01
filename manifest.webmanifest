@@ -1,7 +1,7 @@
 {
   "name": "墨馆",
   "short_name": "墨馆",
-  "description": "一馆山水，一卷自己。",
+  "description": "一馆山水，一卷自己。择一幅宋元水墨待一会儿，落一笔墨，收成一卷；也可以做一次标准化心迹筛查——筛查不是诊断。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",

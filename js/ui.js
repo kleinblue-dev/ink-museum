@@ -124,6 +124,22 @@ export function setBodyStep(step) {
   document.body.dataset.step = step;
 }
 
+// ---------- hash 路由解析（纯函数，无 DOM 依赖；有单测 tests/unit/web-v2-route.test.mjs） ----------
+
+export const ROUTE_NAMES = ['gallery', 'about', 'screening', 'history', 'settings', 'agent', 'tutorial', 'report'];
+
+// '#report/<id>' → { name:'report', id:'<id>' }；未知 hash → name:''（交给默认动线）。
+export function parseRoute(hash) {
+  const raw = typeof hash === 'string' ? hash.replace(/^#/, '') : '';
+  const clean = raw.split('?')[0].trim();
+  if (!clean) return { name: '', id: null, raw };
+  const parts = clean.split('/');
+  const name = parts[0] || '';
+  if (ROUTE_NAMES.indexOf(name) < 0) return { name: '', id: null, raw };
+  const id = parts.length > 1 ? parts.slice(1).join('/') : null;
+  return { name, id: id || null, raw };
+}
+
 export function announce(text) {
   if (typeof document === 'undefined' || !text) return;
   const live = qs('#live');

@@ -1,0 +1,62 @@
+# 墨馆 v2 · GitHub Actions CI（只做质量门，不部署；Pages 发布走 deploy-pages.ps1）
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Node 24 · test / validate / encoding / standalone
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: 环境信息
+        run: node --version && npm --version
+
+      # 零依赖：无需 npm install（如未来加入 devDependencies，再启用 npm ci）
+      - name: npm test
+        run: npm test
+
+      - name: validate-content
+        run: node scripts/validate-content.mjs
+
+      - name: check-encoding
+        run: node scripts/check-encoding.mjs
+
+      - name: lint-copy（脚本存在时执行，不存在则跳过）
+        shell: bash
+        run: |
+          if [ -f scripts/lint-copy.mjs ]; then
+            node scripts/lint-copy.mjs
+          else
+            echo "scripts/lint-copy.mjs 尚不存在，跳过"
+          fi
+
+      - name: build-standalone
+        run: node scripts/build-standalone.mjs
+
+      - name: 上传 standalone 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ github.sha }}
+          path: dist/standalone.html
+          if-no-files-found: error
+          retention-days: 14

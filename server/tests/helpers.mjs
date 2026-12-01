@@ -1,8 +1,9 @@
-// 墨馆后端 · 测试辅助（临时 DATA_DIR / PUBLIC_DIR、端口 0、合法的最小图片）
+// 墨馆后端 · 测试辅助（临时 DATA_DIR / PUBLIC_DIR、端口 0、合法的最小图片、SQLite 读取、v2 报告夹具）
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import CONTENT from '../../content/content.js';
 import { createApp } from '../app.mjs';
 import { PNG_MAGIC } from '../media.mjs';
@@ -11,8 +12,14 @@ export { CONTENT };
 
 export const RELAXED_LIMITS = Object.freeze({
   save: { max: 200, windowMs: 60 * 1000 },
-  read: { max: 2000, windowMs: 60 * 1000 }
+  read: { max: 2000, windowMs: 60 * 1000 },
+  report: { max: 500, windowMs: 60 * 1000 },
+  agent: { max: 500, windowMs: 60 * 1000 }
 });
+
+export const CLIENT_A = 'im_clientaaaa01';
+export const CLIENT_B = 'im_clientbbbb01';
+export const TEST_ADMIN_TOKEN = 'test-admin-token-please-change';
 
 /** 测试用静默 logger（保留 error 便于排查真实故障） */
 export const testLogger = Object.freeze({
@@ -21,6 +28,18 @@ export const testLogger = Object.freeze({
   warn() {},
   error: (...args) => console.error(...args)
 });
+
+/** 会记录 info 日志的 logger（用于断言日志脱敏） */
+export function createCapturingLogger() {
+  const lines = [];
+  return {
+    lines,
+    log: (...args) => lines.push(args.join(' ')),
+    info: (...args) => lines.push(args.join(' ')),
+    warn: () => {},
+    error: () => {}
+  };
+}
 
 export async function makeTempDir(prefix = 'ink-museum-test-') {
   return await mkdtemp(path.join(os.tmpdir(), prefix));
@@ -62,6 +81,8 @@ export async function makePublicFixture() {
     'js/app.mjs': 'export default 1;\n',
     'data/masks.json': JSON.stringify({ fixture: true }) + '\n',
     'assets/bg/spring-wide.webp': makeWebpBytes(64),
+    'assets/audio/gaoshan-water.m4a': Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]),
+    'css/tones.css': ':root { color-scheme: light; }\n',
     'assets/icons/icon-192.png': makePngBytes(64),
     'assets/icons/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>\n',
     'assets/icons/favicon.ico': Buffer.from([0, 0, 1, 0]),
@@ -175,19 +196,251 @@ export async function fetchJson(url, init = {}) {
   return { response, status: response.status, headers: response.headers, body, text };
 }
 
-/** 读取 dataDir/scrolls.jsonl 并逐行解析（用于断言落盘结构） */
-export async function readRecords(dataDir) {
-  let text;
+// ---------- SQLite 直读（断言落库结构 / 隐私边界） ----------
+
+/** 在 museum.db 上执行一次查询（只读语义；DB 不存在返回 null） */
+export async function withDatabase(dataDir, fn) {
+  const dbPath = path.join(dataDir, 'museum.db');
+  let db;
   try {
-    text = await readFile(path.join(dataDir, 'scrolls.jsonl'), 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
+    db = new DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return null;
   }
-  return text.split('\n').filter((line) => line.trim().length > 0).map((line) => JSON.parse(line));
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
 }
 
-/** 把坏行追加进 scrolls.jsonl（重建索引测试用） */
+/** 读 scrolls 表（按写入顺序），还原为接近 v1 记录的形状（不含原始 clientId） */
+export async function readRecords(dataDir) {
+  return await withDatabase(dataDir, (db) => {
+    const rows = db.prepare('SELECT * FROM scrolls ORDER BY rowid ASC').all();
+    return rows.map((row) => ({
+      v: 1,
+      id: row.id,
+      schemaVersion: row.schema_version,
+      contentVersion: row.content_version,
+      clientHash: row.client_hash,
+      sceneId: row.scene_id,
+      mood: row.mood,
+      pre: row.pre_json ? JSON.parse(row.pre_json) : null,
+      post: row.post_json ? JSON.parse(row.post_json) : null,
+      ink: row.ink_json ? JSON.parse(row.ink_json) : null,
+      image: {
+        file: row.image_file,
+        type: row.image_type,
+        mime: row.image_mime,
+        bytes: row.image_bytes,
+        sha256: row.image_sha256
+      },
+      idemHash: row.idem_hash,
+      reportId: row.report_id,
+      consentStore: Boolean(row.consent_store),
+      createdAt: row.created_at
+    }));
+  }) ?? [];
+}
+
+/** 读 reports 表 */
+export async function readReports(dataDir) {
+  return await withDatabase(dataDir, (db) => {
+    return db.prepare('SELECT * FROM reports ORDER BY rowid ASC').all().map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      clientHash: row.client_hash,
+      createdAt: row.created_at,
+      generatedAt: row.generated_at,
+      report: JSON.parse(row.report_json),
+      safetyFlag: Boolean(row.safety_flag),
+      safetyReasons: row.safety_reasons ? JSON.parse(row.safety_reasons) : [],
+      consentStore: Boolean(row.consent_store),
+      consentResearch: Boolean(row.consent_research),
+      userNote: row.user_note,
+      durationMs: row.duration_ms,
+      contentVersion: row.content_version,
+      reportVersion: row.report_version,
+      schemaVersion: row.schema_version
+    }));
+  }) ?? [];
+}
+
+/** 读 safety_events 表 */
+export async function readSafetyEvents(dataDir) {
+  return await withDatabase(dataDir, (db) => {
+    return db.prepare('SELECT * FROM safety_events ORDER BY id ASC').all().map((row) => ({
+      id: Number(row.id),
+      reportId: row.report_id,
+      clientHash: row.client_hash,
+      createdAt: row.created_at,
+      reasons: JSON.parse(row.reasons_json),
+      source: row.source
+    }));
+  }) ?? [];
+}
+
+/** 读 admin_audit 表 */
+export async function readAudit(dataDir) {
+  return await withDatabase(dataDir, (db) => {
+    return db.prepare('SELECT * FROM admin_audit ORDER BY id ASC').all().map((row) => ({
+      id: Number(row.id),
+      createdAt: row.created_at,
+      action: row.action,
+      target: row.target,
+      ipHash: row.ip_hash
+    }));
+  }) ?? [];
+}
+
+/** 读 schema_meta */
+export async function readMeta(dataDir) {
+  return await withDatabase(dataDir, (db) => {
+    const rows = db.prepare('SELECT key, value FROM schema_meta').all();
+    const out = {};
+    for (const row of rows) out[row.key] = row.value;
+    return out;
+  }) ?? {};
+}
+
+/** 原始 DB 字节（扫描是否泄漏原文，如 clientId / 备注 / 关键词） */
+export async function readDbBytes(dataDir) {
+  const parts = [];
+  for (const name of ['museum.db', 'museum.db-wal', 'museum.db-shm']) {
+    try {
+      parts.push(await readFile(path.join(dataDir, name)));
+    } catch {
+      /* 文件不存在则跳过 */
+    }
+  }
+  return Buffer.concat(parts);
+}
+
+/** 读 dataDir/scrolls.jsonl（v1 迁移测试用；不存在返回 []） */
+export async function readLegacyRaw(dataDir) {
+  try {
+    return await readFile(path.join(dataDir, 'scrolls.jsonl'), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** 把坏行/迁移行追加进 scrolls.jsonl */
 export async function appendRaw(dataDir, contents) {
   await writeFile(path.join(dataDir, 'scrolls.jsonl'), contents, { flag: 'a' });
+}
+
+/** 构造一条 v1 风格的 JSONL 记录（迁移测试用；不写图片文件） */
+export function makeLegacyRecord(overrides = {}) {
+  const id = overrides.id ?? crypto.randomUUID();
+  const createdAt = overrides.createdAt ?? new Date(Date.now() - 60_000).toISOString();
+  return {
+    v: 1,
+    id,
+    schemaVersion: '1.0.0',
+    contentVersion: '1.0.0',
+    serverVersion: '1.0.0',
+    clientId: 'im_legacyclient01',
+    clientIdHash: crypto.createHash('sha256').update('im_legacyclient01').digest('hex').slice(0, 16),
+    sceneId: overrides.sceneId ?? (CONTENT.scenes?.[0]?.id ?? 'spring'),
+    mood: CONTENT.post?.moods?.[0]?.key ?? 'quiet',
+    pre: { tight: 3, tired: 4, scattered: 2 },
+    post: { tight: 2, tired: 3, scattered: 1, mood: CONTENT.post?.moods?.[0]?.key ?? 'quiet' },
+    ink: { strokes: 8, stamps: 1, ms: 30000 },
+    image: {
+      file: `${id}.webp`,
+      type: 'webp',
+      mime: 'image/webp',
+      bytes: 256,
+      sha256: crypto.createHash('sha256').update(id).digest('hex')
+    },
+    idemHash: overrides.idemHash ?? `idem:${crypto.randomUUID()}`,
+    payloadHash: crypto.randomUUID().replace(/-/g, ''),
+    createdAt,
+    ...overrides
+  };
+}
+
+// ---------- v2 报告 / 管理端夹具 ----------
+
+export function validScreeningPayload(overrides = {}) {
+  return {
+    phq9: [1, 2, 1, 2, 1, 0, 2, 1, 0],
+    gad7: [1, 1, 2, 1, 0, 1, 1],
+    sleep: 2,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:03:00.000Z',
+    durationMs: 180000,
+    ...overrides
+  };
+}
+
+/** 安全 flag 版本：PHQ-9 第 9 题 > 0 */
+export function flaggedScreeningPayload(overrides = {}) {
+  return validScreeningPayload({ phq9: [1, 2, 1, 2, 1, 0, 2, 1, 2], ...overrides });
+}
+
+export function validJourneyPayload(overrides = {}) {
+  return {
+    sceneId: CONTENT.scenes?.[0]?.id ?? 'spring',
+    pre: { tight: 4, tired: 5, scattered: 3 },
+    post: { tight: 3, tired: 3, scattered: 2 },
+    emotionPre: 'tense',
+    emotionPost: 'still',
+    valence: 2,
+    sleep: 2,
+    ink: { strokes: 30, stamps: 3, ms: 240000 },
+    lineAnswer: 'stay',
+    mood: CONTENT.post?.moods?.[0]?.key ?? 'quiet',
+    ...overrides
+  };
+}
+
+export function screeningBody(overrides = {}) {
+  return {
+    kind: 'screening',
+    clientId: CLIENT_A,
+    payload: validScreeningPayload(),
+    consent: { store: true, research: false },
+    ...overrides
+  };
+}
+
+export function journeyBody(overrides = {}) {
+  return {
+    kind: 'journey',
+    clientId: CLIENT_A,
+    payload: validJourneyPayload(),
+    consent: { store: true, research: false },
+    ...overrides
+  };
+}
+
+/** POST JSON（自动带 content-type 与可选 X-Client-Id） */
+export async function postJson(baseUrl, urlPath, body, headers = {}) {
+  return await fetchJson(`${baseUrl}${urlPath}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body)
+  });
+}
+
+export function clientHeaders(clientId = CLIENT_A) {
+  return { 'x-client-id': clientId };
+}
+
+/** 轮询等待条件成立（测试用；避免 sleep 猜测时间） */
+export async function waitUntil(predicate, { timeoutMs = 2000, intervalMs = 10 } = {}) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    if (await predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return false;
+}
+
+export function adminHeaders(token = TEST_ADMIN_TOKEN) {
+  return { authorization: `Bearer ${token}` };
 }

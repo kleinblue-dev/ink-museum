@@ -1,0 +1,278 @@
+// js/settings.js — 设置：声音（ctx.audio）/ 重看教程（ctx.replayTutorial）/ 清除本机数据 /
+// 云端数据（ctx.deleteServerData，server 模式才显示）/ 版本 / 隐私。
+// 导出：openSettings(ctx) → 浮层元素。
+
+import { CONTENT } from '../content/content.js';
+import { AUDIO } from '../content/audio.js';
+import { SCREENING_UI } from '../content/report.js';
+import { clearAll, resolveStorage } from './state.js';
+import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } from './ui.js';
+
+const SET_STYLES = {
+  body: { display: 'flex', 'flex-direction': 'column', gap: '26px' },
+  section: { display: 'flex', 'flex-direction': 'column', gap: '10px', 'padding-bottom': '20px', border: '0', 'border-bottom': '1px solid var(--ink-line)' },
+  title: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
+  row: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', gap: '10px 16px' },
+  toggle: { 'min-height': '44px', 'min-width': '112px' },
+  trackRow: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px' },
+  trackDesc: { color: 'var(--ink-faint)', 'font-size': '10.5px', 'letter-spacing': '0.08em' },
+  volumeRow: { display: 'flex', 'align-items': 'center', gap: '12px' },
+  volumeLabel: { color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.18em', 'min-width': '54px' },
+  value: { color: 'var(--ink-muted)', 'font-size': '11.5px', 'min-width': '38px' },
+  hint: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11.5px', 'line-height': '1.9' },
+  text: { margin: '0', color: 'var(--ink-muted)', 'font-size': '12.5px', 'line-height': '2' },
+  actions: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px 18px' },
+  version: { margin: '0', color: 'var(--ink-paper-2)', 'font-size': '13px', 'letter-spacing': '0.16em' }
+};
+
+function setgStorage(ctx) {
+  if (ctx && ctx.storage) return ctx.storage;
+  return resolveStorage();
+}
+
+function setgMode(ctx) {
+  try {
+    if (ctx && typeof ctx.mode === 'function') return ctx.mode();
+  } catch (err) {
+    /* ignore */
+  }
+  return 'local';
+}
+
+function setgNotify(ctx, text) {
+  if (!text) return;
+  if (ctx && typeof ctx.toast === 'function') ctx.toast(text);
+  else toast(text);
+  if (ctx && typeof ctx.announce === 'function') ctx.announce(text);
+  else announce(text);
+}
+
+function setgAudioState(ctx) {
+  const audio = ctx && ctx.audio;
+  if (!audio || typeof audio.getState !== 'function') return null;
+  try {
+    const raw = audio.getState();
+    if (!raw || typeof raw !== 'object') return null;
+    const volume = Number(raw.volume);
+    return {
+      enabled: raw.enabled === true,
+      trackId: typeof raw.trackId === 'string' ? raw.trackId : null,
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.42,
+      available: raw.available !== false
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+function setgSection(title, children) {
+  const section = el('section', { class: 'settings-section', style: SET_STYLES.section });
+  if (title) section.appendChild(el('h3', { class: 'settings-section-title', text: title, style: SET_STYLES.title }));
+  const list = Array.isArray(children) ? children : [children];
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i]) section.appendChild(list[i]);
+  }
+  return section;
+}
+
+function setgBuildSound(ctx, render) {
+  const state = setgAudioState(ctx);
+  if (!state || !state.available) {
+    return setgSection(AUDIO.labels.title, [el('p', { class: 'settings-hint', text: AUDIO.labels.unsupported, style: SET_STYLES.hint })]);
+  }
+  const nodes = [];
+  const toggleLabel = state.enabled ? AUDIO.labels.on : AUDIO.labels.off;
+  const toggle = button(toggleLabel, { class: 'btn settings-audio-toggle', ariaLabel: AUDIO.labels.title, pressed: state.enabled });
+  toggle.addEventListener('click', () => {
+    const audio = ctx.audio;
+    try {
+      if (typeof audio.setEnabled === 'function') audio.setEnabled(!state.enabled);
+      else if (typeof audio.toggle === 'function') audio.toggle();
+    } catch (err) {
+      /* ignore */
+    }
+    render();
+  });
+  nodes.push(el('div', { class: 'settings-row', style: SET_STYLES.row }, [toggle, el('p', { class: 'settings-hint', text: AUDIO.labels.hint, style: SET_STYLES.hint })]));
+
+  const tracks = Array.isArray(AUDIO.tracks) ? AUDIO.tracks : [];
+  if (tracks.length) {
+    const trackRow = el('div', { class: 'settings-track-row', style: SET_STYLES.trackRow });
+    for (let i = 0; i < tracks.length; i += 1) {
+      const track = tracks[i];
+      const selected = state.trackId ? state.trackId === track.id : track.id === AUDIO.defaultTrack;
+      const trackButton = el('button', {
+        class: 'settings-track' + (selected ? ' is-selected' : ''),
+        type: 'button',
+        'aria-pressed': selected ? 'true' : 'false'
+      }, [
+        el('span', { class: 'settings-track-name', text: track.name || '' }),
+        el('span', { class: 'settings-track-desc', text: track.desc || '', style: SET_STYLES.trackDesc })
+      ]);
+      trackButton.style.setProperty('display', 'flex');
+      trackButton.style.setProperty('flex-direction', 'column');
+      trackButton.style.setProperty('gap', '2px');
+      trackButton.style.setProperty('padding', '10px 16px');
+      trackButton.style.setProperty('font-family', 'var(--serif)');
+      trackButton.style.setProperty('font-size', '13px');
+      trackButton.style.setProperty('text-align', 'left');
+      trackButton.style.setProperty('border', '1px solid ' + (selected ? 'var(--seal)' : 'var(--ink-line)'));
+      trackButton.style.setProperty('border-radius', '2px');
+      trackButton.style.setProperty('background', selected ? 'rgba(158, 59, 46, 0.14)' : 'rgba(20, 17, 13, 0.28)');
+      trackButton.style.setProperty('color', selected ? 'var(--ink-paper)' : 'var(--ink-muted)');
+      trackButton.addEventListener('click', () => {
+        const audio = ctx.audio;
+        try {
+          if (!state.enabled && typeof audio.setEnabled === 'function') audio.setEnabled(true);
+          if (typeof audio.setTrack === 'function') audio.setTrack(track.id);
+        } catch (err) {
+          /* ignore */
+        }
+        render();
+      });
+      trackRow.appendChild(trackButton);
+    }
+    nodes.push(el('p', { class: 'settings-hint', text: AUDIO.labels.track, style: SET_STYLES.hint }));
+    nodes.push(trackRow);
+  }
+
+  const volumeRow = el('div', { class: 'settings-volume-row', style: SET_STYLES.volumeRow });
+  volumeRow.appendChild(el('span', { class: 'settings-volume-label', text: AUDIO.labels.volume, style: SET_STYLES.volumeLabel }));
+  const range = el('input', { type: 'range', min: '0', max: '100', step: '1', class: 'settings-volume', 'aria-label': AUDIO.labels.volume });
+  range.value = String(Math.round(state.volume * 100));
+  range.style.setProperty('width', '100%');
+  range.style.setProperty('max-width', '260px');
+  range.style.setProperty('accent-color', 'var(--seal)');
+  const value = el('span', { class: 'settings-volume-value', text: range.value + '%', style: SET_STYLES.value });
+  range.addEventListener('input', () => {
+    const next = Math.min(100, Math.max(0, Number(range.value) || 0));
+    value.textContent = next + '%';
+    try {
+      if (ctx.audio && typeof ctx.audio.setVolume === 'function') ctx.audio.setVolume(next / 100);
+    } catch (err) {
+      /* ignore */
+    }
+  });
+  volumeRow.appendChild(range);
+  volumeRow.appendChild(value);
+  nodes.push(volumeRow);
+  return setgSection(AUDIO.labels.title, nodes);
+}
+
+function setgBuildTutorial(ctx, wrapper) {
+  const replayButton = button(CONTENT.about.tutorialReplay, { class: 'btn settings-tutorial' });
+  replayButton.addEventListener('click', () => {
+    closeOverlay(wrapper);
+    if (ctx && typeof ctx.replayTutorial === 'function') {
+      ctx.replayTutorial();
+    }
+  });
+  return setgSection(CONTENT.settings.tutorialTitle, [
+    el('p', { class: 'settings-hint', text: CONTENT.settings.tutorialHint, style: SET_STYLES.hint }),
+    el('div', { class: 'settings-actions', style: SET_STYLES.actions }, [replayButton])
+  ]);
+}
+
+function setgBuildData(ctx, wrapper, render) {
+  const storage = setgStorage(ctx);
+  const nodes = [
+    el('p', { class: 'settings-hint', text: CONTENT.settings.dataHint, style: SET_STYLES.hint })
+  ];
+  const actions = el('div', { class: 'settings-actions', style: SET_STYLES.actions });
+  const clearButton = button(CONTENT.about.clearLabel, { class: 'btn settings-clear' });
+  let armed = false;
+  let timer = 0;
+  clearButton.addEventListener('click', () => {
+    if (!armed) {
+      armed = true;
+      clearButton.textContent = SCREENING_UI.confirmDelete;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        armed = false;
+        clearButton.textContent = CONTENT.about.clearLabel;
+      }, 3200);
+      return;
+    }
+    clearTimeout(timer);
+    armed = false;
+    clearButton.textContent = CONTENT.about.clearLabel;
+    clearAll(storage);
+    setgNotify(ctx, CONTENT.about.cleared);
+  });
+  actions.appendChild(clearButton);
+
+  if (setgMode(ctx) === 'server' && ctx && typeof ctx.deleteServerData === 'function') {
+    const cloudButton = button(CONTENT.settings.cloudDelete, { class: 'btn btn--text settings-cloud-clear' });
+    let cloudArmed = false;
+    let cloudTimer = 0;
+    cloudButton.addEventListener('click', () => {
+      if (!cloudArmed) {
+        cloudArmed = true;
+        cloudButton.textContent = SCREENING_UI.confirmDelete;
+        clearTimeout(cloudTimer);
+        cloudTimer = window.setTimeout(() => {
+          cloudArmed = false;
+          cloudButton.textContent = CONTENT.settings.cloudDelete;
+        }, 3200);
+        return;
+      }
+      clearTimeout(cloudTimer);
+      cloudArmed = false;
+      cloudButton.textContent = CONTENT.settings.cloudDelete;
+      const task = ctx.deleteServerData();
+      if (task && typeof task.then === 'function') {
+        task.then(
+          () => setgNotify(ctx, CONTENT.settings.cloudDeleted),
+          () => {}
+        );
+      }
+    });
+    actions.appendChild(cloudButton);
+  }
+  nodes.push(actions);
+  return setgSection(CONTENT.settings.dataTitle, nodes);
+}
+
+function setgBuildAbout(ctx) {
+  const version = CONTENT.about.version || ('v' + CONTENT.version);
+  const ethics = CONTENT.ethics || {};
+  const about = CONTENT.about || {};
+  return setgSection(CONTENT.settings.versionTitle, [
+    el('p', { class: 'settings-version', text: version, style: SET_STYLES.version }),
+    el('p', { class: 'settings-hint', text: CONTENT.museum.subtitle, style: SET_STYLES.hint }),
+    el('p', { class: 'settings-title-2', text: CONTENT.settings.privacyTitle, style: SET_STYLES.title }),
+    el('p', { class: 'settings-text', text: about.privacy || ethics.privacy || '', style: SET_STYLES.text })
+  ]);
+}
+
+export function openSettings(ctx) {
+  if (typeof document === 'undefined') return null;
+  const panel = el('div', { class: 'overlay-panel settings-panel' });
+  const head = el('header', { class: 'overlay-head settings-head' }, [
+    el('div', { class: 'overlay-titles' }, [
+      el('h2', { class: 'overlay-title', text: CONTENT.settings.title }),
+      el('p', { class: 'overlay-sub', text: CONTENT.museum.subtitle })
+    ])
+  ]);
+  const closeButton = button(CONTENT.ui.close, { class: 'overlay-close settings-close', ariaLabel: CONTENT.ui.close });
+  head.appendChild(closeButton);
+  panel.appendChild(head);
+  const body = el('div', { class: 'overlay-body settings-body' });
+  panel.appendChild(body);
+  const wrapper = openOverlay(panel, { label: CONTENT.settings.title });
+  if (!wrapper) return null;
+  closeButton.addEventListener('click', () => closeOverlay(wrapper));
+
+  const render = () => {
+    clearNode(body);
+    body.style.setProperty('display', 'flex');
+    body.style.setProperty('flex-direction', 'column');
+    body.style.setProperty('gap', '26px');
+    body.appendChild(setgBuildSound(ctx, render));
+    body.appendChild(setgBuildTutorial(ctx, wrapper));
+    body.appendChild(setgBuildData(ctx, wrapper, render));
+    body.appendChild(setgBuildAbout(ctx));
+  };
+  render();
+  return wrapper;
+}

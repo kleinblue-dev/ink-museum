@@ -40,7 +40,7 @@ const USAGE = [
 ].join('\n');
 
 function parseArgs(argv) {
-  const args = { suite: 'early', out: null, base: DEFAULT_BASE_URL, headed: false, keep: false, help: false };
+  const args = { suite: 'early', out: null, base: DEFAULT_BASE_URL, headed: false, keep: false, strict: false, quick: false, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (!a.startsWith('--')) { args.help = true; console.error('未知参数: ' + a); continue; }
@@ -54,6 +54,8 @@ function parseArgs(argv) {
     else if (key === 'base') args.base = takeValue();
     else if (key === 'headed') args.headed = true;
     else if (key === 'keep') args.keep = true;
+    else if (key === 'strict') args.strict = true;
+    else if (key === 'quick') args.quick = true;
     else if (key === 'help') args.help = true;
     else { args.help = true; console.error('未知参数: ' + a); }
   }
@@ -194,9 +196,8 @@ async function main() {
 
   const startedAt = nowIso();
   const t0 = Date.now();
-  const outPath = args.out
-    ? path.resolve(PROJECT_ROOT, args.out)
-    : path.join(ARTIFACTS_ROOT, args.suite === 'full' ? 'final' : args.suite);
+  const defaultDirName = args.suite === 'full' ? 'final' : args.suite === 'v2' ? (args.strict ? 'v2-final' : 'v2-scaffold') : args.suite;
+  const outPath = args.out ? path.resolve(PROJECT_ROOT, args.out) : path.join(ARTIFACTS_ROOT, defaultDirName);
   let prepared;
   try {
     prepared = await prepareOutDir(outPath, { clean: !args.keep });
@@ -245,6 +246,12 @@ async function main() {
       const { runFullSuite } = await import('./full.mjs');
       result.projectSnapshot = await snapshotProject();
       await runFullSuite({ result, outDir: prepared.outDir, args });
+      return;
+    }
+    if (args.suite === 'v2') {
+      const { runV2Suite } = await import('./v2.mjs');
+      result.projectSnapshot = await snapshotProject();
+      await runV2Suite({ result, outDir: prepared.outDir, args });
       return;
     }
     server = await ensureServer({ baseURL: args.base, serverLogPath: path.join(prepared.outDir, 'server.log') });
@@ -300,16 +307,17 @@ async function main() {
     if (server && typeof server.stop === 'function') {
       try { await server.stop(); } catch (err) { result.warnings.push('关闭 dev server 失败：' + String(err && err.message ? err.message : err)); }
     }
+    const failedChecks = result.checks.filter((check) => check.status === 'fail' || (check.status === 'pending' && args.strict));
     if (!result.infraError && !result.internalError) {
-      const failed = result.checks.filter((check) => check.status !== 'pass');
-      result.exitCode = failed.length === 0 ? 0 : 1;
+      result.exitCode = failedChecks.length === 0 ? 0 : 1;
     }
     result.finishedAt = nowIso();
     result.durationMs = Date.now() - t0;
     result.ok = result.exitCode === 0;
     const total = result.checks.length;
     const passed = result.checks.filter((check) => check.status === 'pass').length;
-    result.summary = { checks: total, passed, failed: total - passed, warnings: result.warnings.length };
+    const pending = result.checks.filter((check) => check.status === 'pending').length;
+    result.summary = { checks: total, passed, failed: failedChecks.length, pending, warnings: result.warnings.length };
     try {
       await writeFile(path.join(prepared.outDir, 'result.json'), JSON.stringify(result, null, 2), 'utf8');
     } catch (err) {
@@ -329,7 +337,8 @@ function printSummary(result, outDir) {
   if (result.infraError) console.log('[qa] 基建不可用: ' + result.infraError);
   if (result.internalError) console.log('[qa] 内部错误: ' + result.internalError.split('\n')[0]);
   for (const check of result.checks) {
-    console.log('[qa]  ' + (check.status === 'pass' ? '[PASS]' : '[FAIL]') + ' ' + check.id + ' - ' + check.description + (check.detail ? ' :: ' + check.detail : ''));
+    const tag = check.status === 'pass' ? '[PASS]' : check.status === 'pending' ? '[PENDING]' : '[FAIL]';
+    console.log('[qa]  ' + tag + ' ' + check.id + ' - ' + check.description + (check.detail ? ' :: ' + check.detail : ''));
   }
   for (const warning of result.warnings) console.log('[qa]  [WARN] ' + warning);
   console.log('[qa] 产物目录: ' + rel(outDir));

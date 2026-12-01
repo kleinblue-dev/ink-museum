@@ -5,8 +5,12 @@
 // 引擎未就绪或调用失败时退到本文件的 createFallbackInk 占位笔迹，保证流程可走通。
 
 import { CONTENT } from '../content/content.js';
+import { MOOD_CHECK } from '../content/emotions.js';
+import { ONBOARDING } from '../content/onboarding.js';
+import { buildJourneyReport, reportSummary } from './assessment/report.js';
 import { createInkEngine } from './ink/engine.js';
-import { SCALE_KEYS, backStep, canGoBack, computeDelta, createSession, dotPlan, guardStep, isPostComplete, isPreComplete, isValidTransition, nextStepOf, normalizeScale, nowIso, pickFeedback, resetForReplay, stepIndex } from './state.js';
+import { applyMoodResult, classifyPostMood, classifySessionMood, createMoodBody, isMoodReady, moodSceneId, moodToneId } from './mood.js';
+import { SCALE_KEYS, backStep, canGoBack, computeDelta, createSession, dotPlan, guardStep, isPostComplete, isPreComplete, isValidTransition, loadReports, makeReportId, needsTutorial, nextStepOf, normalizeScale, nowIso, pickFeedback, resetForReplay, resolveStorage, saveReport, setInkDwell, stepIndex } from './state.js';
 import { buildPayload, currentApiMode, ensureApiMode, makeIdempotencyKey, makeLocalId, saveLocalScroll, saveScroll } from './api.js';
 import { compactScrollDataUrl, composeScroll, downloadDataUrl, formatDate } from './export.js';
 import { preloadBackground } from './scenes.js';
@@ -284,6 +288,11 @@ export function createJourney(options) {
   const stage = opts.stage || qs('#stage');
   const backdrop = opts.backdrop || null;
   const onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
+  const storage = opts.storage || resolveStorage();
+  const onOpenReport = typeof opts.onOpenReport === 'function' ? opts.onOpenReport : null;
+  const onOpenScreening = typeof opts.onOpenScreening === 'function' ? opts.onOpenScreening : null;
+  const onOpenHistory = typeof opts.onOpenHistory === 'function' ? opts.onOpenHistory : null;
+  const onReplayTutorial = typeof opts.onReplayTutorial === 'function' ? opts.onReplayTutorial : null;
 
   let session = opts.session || createSession();
   let currentStep = null;
@@ -294,6 +303,8 @@ export function createJourney(options) {
   let savedInfo = null;
   let saveKey = null;
   let resizeTimer = null;
+  // 落墨页进入时间（不进 localStorage；刷新恢复本来就不保留墨迹）
+  let inkEnteredAt = null;
 
   function emit() {
     if (typeof onChange === 'function') {
@@ -316,7 +327,7 @@ export function createJourney(options) {
   }
 
   function bgForStep(step) {
-    if (step === 'enter' || step === 'pre' || step === 'scene') {
+    if (step === 'enter' || step === 'pre' || step === 'mood' || step === 'scene') {
       return CONTENT.entry ? CONTENT.entry.bg : null;
     }
     const scene = currentScene();
@@ -342,6 +353,25 @@ export function createJourney(options) {
     const bg = bgForStep(step);
     const position = (bg && bg.position) || '';
     backdrop.setSource(bg, { position, immediate: Boolean(renderOpts && renderOpts.immediate) });
+  }
+
+  // ---------- 情绪色调（只改背景/画作 filter/叠色，不改文字对比） ----------
+
+  function currentToneId() {
+    if (!session.emotionPre) return null;
+    return moodToneId(session.emotionPre);
+  }
+
+  function applyTone() {
+    if (typeof document === 'undefined' || !document.body) return;
+    const toneId = currentToneId();
+    if (toneId) document.body.dataset.tone = toneId;
+    else delete document.body.dataset.tone;
+  }
+
+  function recommendedSceneId() {
+    if (!session.emotionPre) return null;
+    return moodSceneId(session.emotionPre);
   }
 
   // ---------- 屏切换 ----------
@@ -423,7 +453,9 @@ export function createJourney(options) {
         /* ignore */
       }
     }
+    if (session.step === 'ink' && step !== 'ink') finalizeInkDwell();
     session.step = step;
+    if (step === 'ink') inkEnteredAt = Date.now();
     renderStep(optionsNext);
     emit();
     return true;
@@ -434,11 +466,13 @@ export function createJourney(options) {
     const step = session.step;
     currentStep = step;
     setBodyStep(step);
+    applyTone();
     applyBackdrop(step, rOpts);
     warmBackgrounds(step);
     let node = null;
     if (step === 'enter') node = renderEnter();
     else if (step === 'pre') node = renderPre();
+    else if (step === 'mood') node = renderMood();
     else if (step === 'scene') node = renderScene();
     else if (step === 'line') node = renderLine();
     else if (step === 'ink') node = renderInk();
@@ -475,6 +509,20 @@ export function createJourney(options) {
     const node = el('section', { class: 'screen screen--enter' });
     const enterButton = button(museum.enter || '', { class: 'btn btn--primary' });
     enterButton.addEventListener('click', () => goTo('pre'));
+
+    // v2 次入口：心迹（标准化筛查）/ 记录（历史报告与画卷）
+    const secondary = el('div', { class: 'enter-secondary' });
+    if (museum.checkup) {
+      const checkupBtn = button(museum.checkup, { class: 'enter-link enter-link--checkup' });
+      if (typeof onOpenScreening === 'function') checkupBtn.addEventListener('click', () => onOpenScreening());
+      secondary.appendChild(checkupBtn);
+    }
+    if (museum.history) {
+      const historyBtn = button(museum.history, { class: 'enter-link enter-link--history' });
+      if (typeof onOpenHistory === 'function') historyBtn.addEventListener('click', () => onOpenHistory());
+      secondary.appendChild(historyBtn);
+    }
+
     node.appendChild(
       el('div', { class: 'enter-head' }, [
         el('p', { class: 'kicker', text: museum.kicker || '' }),
@@ -482,16 +530,22 @@ export function createJourney(options) {
         el('p', { class: 'museum-sub', text: museum.subtitle || '' }),
         el('div', { class: 'enter-actions' }, [
           enterButton,
-          entry.hint ? el('p', { class: 'hint', text: entry.hint }) : null
+          entry.hint ? el('p', { class: 'hint', text: entry.hint }) : null,
+          secondary.childNodes.length ? secondary : null
         ])
       ])
     );
-    node.appendChild(
-      el('div', { class: 'enter-foot' }, [
-        el('p', { class: 'enter-credit', text: entry.credit || '' }),
-        el('p', { class: 'enter-ethics', text: ethics.short || '' })
-      ])
-    );
+
+    const footNodes = [
+      el('p', { class: 'enter-credit', text: entry.credit || '' }),
+      el('p', { class: 'enter-ethics', text: ethics.short || '' })
+    ];
+    if (ONBOARDING.firstRunHint && typeof onReplayTutorial === 'function' && needsTutorial(storage, ONBOARDING.version)) {
+      const tutorialLink = button(ONBOARDING.firstRunHint, { class: 'enter-tutorial' });
+      tutorialLink.addEventListener('click', () => onReplayTutorial());
+      footNodes.push(tutorialLink);
+    }
+    node.appendChild(el('div', { class: 'enter-foot' }, footNodes));
     return node;
   }
 
@@ -576,10 +630,44 @@ export function createJourney(options) {
     }
     const group = buildScaleGroup('pre', refresh);
     refresh();
-    nextButton.addEventListener('click', () => goTo('scene'));
+    nextButton.addEventListener('click', () => goTo('mood'));
     node.appendChild(head);
     node.appendChild(group.node);
     if (data.hint) node.appendChild(el('p', { class: 'hint', text: data.hint }));
+    node.appendChild(nextButton);
+    return node;
+  }
+
+  // ---------- mood（v2 心境：心情 沉/平/明 + 昨夜睡眠 浅/中/沉） ----------
+
+  function renderMood() {
+    const data = MOOD_CHECK;
+    const node = el('section', { class: 'screen screen--mood' });
+    if (canGoBack('mood')) node.appendChild(makeBackButton('pre'));
+    const head = makeHead(data.sign, data.title, data.hint);
+    head.classList.add('mood-head');
+    const nextButton = button(data.next || '', { class: 'btn btn--primary' });
+
+    const body = createMoodBody({
+      session,
+      onChange() {
+        nextButton.disabled = !body.isComplete();
+        applyTone();
+        emit();
+      }
+    });
+    nextButton.disabled = !body.isComplete();
+
+    nextButton.addEventListener('click', () => {
+      const emotion = body.getEmotion() || classifySessionMood(session);
+      if (emotion && typeof emotion.id === 'string') applyMoodResult(session, emotion);
+      applyTone();
+      emit();
+      goTo('scene');
+    });
+
+    node.appendChild(head);
+    node.appendChild(body.node);
     node.appendChild(nextButton);
     return node;
   }
@@ -589,8 +677,9 @@ export function createJourney(options) {
   function renderScene() {
     const data = CONTENT.scene || {};
     const node = el('section', { class: 'screen screen--scene' });
-    if (canGoBack('scene')) node.appendChild(makeBackButton('pre'));
-    const head = makeHead(data.sign, data.title, null);
+    if (canGoBack('scene')) node.appendChild(makeBackButton('mood'));
+    const head = makeHead(data.sign, data.title, data.hint || null);
+    const pick = recommendedSceneId();
     const grid = el('ul', { class: 'scene-grid' });
     const scenes = CONTENT.scenes || [];
     for (let i = 0; i < scenes.length; i += 1) {
@@ -616,20 +705,32 @@ export function createJourney(options) {
           text: [work.dynasty, work.artist].filter((part) => part && part.length).join(' · ')
         })
       ]);
+      const isRecommended = Boolean(pick) && scene.id === pick;
+      if (isRecommended) {
+        frame.classList.add('is-recommended');
+        frame.appendChild(el('span', { class: 'scene-rec', text: MOOD_CHECK.recommended || '' }));
+      }
       const card = el(
         'button',
         {
-          class: 'scene-card',
+          class: 'scene-card' + (isRecommended ? ' is-recommended' : ''),
           type: 'button',
-          'aria-label': [scene.name, work.title, work.dynasty, work.artist].filter((part) => part && part.length).join(' ')
+          'aria-label': [scene.name, work.title, work.dynasty, work.artist].filter((part) => part && part.length).join(' ') +
+            (isRecommended ? ' · ' + (MOOD_CHECK.recommended || '') : '')
         },
         [frame, meta]
       );
+      card.dataset.sceneId = scene.id;
+      if (isRecommended) card.dataset.recommended = '1';
       card.addEventListener('click', () => {
         session.sceneId = scene.id;
         session.line = { answer: null, round: 0 };
         session.ink = { strokes: 0, stamps: 0, ms: 0 };
         session.post = { tight: null, tired: null, scattered: null, mood: null };
+        session.emotionPost = null;
+        session.journeyReport = null;
+        session.reportId = null;
+        applyTone();
         emit();
         goTo('line');
       });
@@ -844,6 +945,21 @@ export function createJourney(options) {
     } catch (err) {
       /* ignore */
     }
+  }
+
+  // 离开落墨页：把停留时长写进 session.ink.ms（报告「停留 N 分钟」的数据源）。
+  // 先同步 engine 的笔数/墨块数，再用停留时长覆盖 ms（engine 的 ms 只是笔迹时长）。
+  function finalizeInkDwell() {
+    if (inkEnteredAt === null) return;
+    const startedAt = inkEnteredAt;
+    inkEnteredAt = null;
+    try {
+      syncInkStats();
+    } catch (err) {
+      /* ignore */
+    }
+    setInkDwell(session, startedAt, Date.now());
+    emit();
   }
 
   function refreshInkButtons() {
@@ -1172,6 +1288,7 @@ export function createJourney(options) {
     });
 
     node.__onShown = () => {
+      if (inkEnteredAt === null) inkEnteredAt = Date.now();
       const engine = inkEngine();
       if (engine) {
         try {
@@ -1262,8 +1379,65 @@ export function createJourney(options) {
     else node.appendChild(head);
     node.appendChild(panel);
     refresh();
-    nextButton.addEventListener('click', () => goTo('reveal'));
+    nextButton.addEventListener('click', () => {
+      const postEmotion = classifyPostMood(session);
+      if (postEmotion && typeof postEmotion.id === 'string') session.emotionPost = postEmotion.id;
+      session.journeyReport = null;
+      session.reportId = null;
+      emit();
+      goTo('reveal');
+    });
     return node;
+  }
+
+  // ---------- journey 报告（reveal 的「看这一程」） ----------
+
+  function journeyHistoryRows() {
+    return loadReports(storage)
+      .map((item) => reportSummary(item))
+      .filter((item) => Boolean(item && item.kind));
+  }
+
+  function ensureJourneyReport() {
+    if (session.journeyReport && typeof session.journeyReport === 'object' && session.journeyReport.id) {
+      return session.journeyReport;
+    }
+    const scene = currentScene();
+    const sceneObj = scene ? { id: scene.id, name: scene.name, work: scene.work } : null;
+    const report = buildJourneyReport({
+      session: Object.assign({}, session, {
+        scene: sceneObj,
+        lineAnswer: session.line ? session.line.answer : null,
+        mood: session.post ? session.post.mood : null
+      }),
+      generatedAt: nowIso(),
+      reportId: makeReportId('journey'),
+      history: journeyHistoryRows(),
+      contentVersion: CONTENT.version
+    });
+    session.journeyReport = report;
+    session.reportId = report.id;
+    saveReport(storage, report);
+    emit();
+    return report;
+  }
+
+  function openJourneyReport() {
+    let report = null;
+    try {
+      report = ensureJourneyReport();
+    } catch (err) {
+      report = null;
+    }
+    if (!report) {
+      toast((CONTENT.ui && CONTENT.ui.retry) || '');
+      return;
+    }
+    if (typeof onOpenReport === 'function') {
+      onOpenReport(report, { storage, mode: currentApiMode(), history: journeyHistoryRows() });
+      return;
+    }
+    toast((CONTENT.scroll && CONTENT.scroll.saveFail) || '');
   }
 
   // ---------- reveal ----------
@@ -1326,6 +1500,25 @@ export function createJourney(options) {
     actions.appendChild(downloadBtn);
     actions.appendChild(againBtn);
     node.appendChild(actions);
+
+    // v2：「看这一程」journey 报告 / 「做一次心迹筛查」
+    const moreBox = el('div', { class: 'actions reveal-more' });
+    if (scroll.journeyReport) {
+      const journeyBtn = button(scroll.journeyReport, { class: 'btn btn--text reveal-journey' });
+      journeyBtn.addEventListener('click', openJourneyReport);
+      moreBox.appendChild(journeyBtn);
+    }
+    if (scroll.screeningOffer) {
+      const screeningBtn = button(scroll.screeningOffer, { class: 'btn btn--text reveal-screening' });
+      screeningBtn.addEventListener('click', () => {
+        if (typeof onOpenScreening === 'function') onOpenScreening();
+      });
+      moreBox.appendChild(screeningBtn);
+    }
+    if (moreBox.childNodes.length) node.appendChild(moreBox);
+    if (scroll.screeningHint) {
+      node.appendChild(el('p', { class: 'scroll-hint reveal-screening-hint', text: scroll.screeningHint }));
+    }
     if (scroll.hint) node.appendChild(el('p', { class: 'scroll-hint', text: scroll.hint }));
 
     const work = scene.work || {};
@@ -1409,6 +1602,7 @@ export function createJourney(options) {
     });
 
     againBtn.addEventListener('click', () => {
+      inkEnteredAt = null;
       revealState = null;
       destroyInkState();
       session = resetForReplay(session);
@@ -1499,6 +1693,7 @@ export function createJourney(options) {
   }
 
   function resetAllState() {
+    inkEnteredAt = null;
     destroyInkState();
     revealState = null;
     savedInfo = null;
@@ -1511,6 +1706,7 @@ export function createJourney(options) {
   }
 
   function destroy() {
+    inkEnteredAt = null;
     window.removeEventListener('resize', onWindowResize);
     window.removeEventListener('orientationchange', onWindowResize);
     destroyInkState();

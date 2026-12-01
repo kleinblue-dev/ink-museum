@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// 墨馆后端入口：node server/index.mjs
+// 墨馆后端入口（v2.0）：node server/index.mjs
 // 同端口：API（/api/*）+ 前台静态文件（PUBLIC_DIR，默认项目根）
-// 环境变量：PORT / HOST / DATA_DIR / PUBLIC_DIR / TRUST_PROXY
-//          SAVE_LIMIT_MAX / SAVE_LIMIT_WINDOW_MS / READ_LIMIT_MAX / READ_LIMIT_WINDOW_MS / RATE_LIMIT=off
-// 命令行：--no-static 只跑 API。
+// 存储：DATA_DIR/museum.db（SQLite + WAL）；v1 的 scrolls.jsonl 会在启动时一次性迁移（保留原文件）
+// 环境变量：PORT / HOST / DATA_DIR / PUBLIC_DIR / TRUST_PROXY / DATA_DIR
+//          ADMIN_TOKEN / CLIENT_HASH_PEPPER / AGENT_MODE / LLM_* / CONSENT_VERSION / RETENTION_DAYS
+//          SAVE_LIMIT_* / REPORT_LIMIT_* / AGENT_LIMIT_* / READ_LIMIT_* / RATE_LIMIT=off
+// 命令行：--no-static 只跑 API；--env-file=.env 由 Node 原生支持（node --env-file=.env server/index.mjs）
 import { startServer } from './app.mjs';
 import { SERVER_VERSION, DEFAULTS } from './config.mjs';
 
@@ -14,20 +16,27 @@ async function main() {
   const mode = config.noStatic ? 'api' : 'static+api';
 
   // 第一行是机器可读就绪信号（QA/部署脚本可匹配 listening on <url> mode=<mode>）
-  console.log(`[ink-museum] listening on ${url} mode=${mode}`);
-  console.log(`  墨馆后端 v${SERVER_VERSION}（零依赖 Node，API + 静态同端口）`);
-  console.log(`  API      ${url}/api/health`);
-  console.log(`  模式     ${mode}${config.noStatic ? '（--no-static：只跑 API）' : '（同端口托管前台静态文件）'}`);
-  console.log(`  静态目录 ${config.noStatic ? '已禁用' : config.publicDir}`);
-  console.log(`  数据目录 ${config.dataDir}`);
-  console.log(`  限流     ${config.rateLimitEnabled
-    ? `保存 ${config.saveLimit.max} 次/${Math.round(config.saveLimit.windowMs / 1000)}s，读 ${config.readLimit.max} 次/${Math.round(config.readLimit.windowMs / 1000)}s（可按 IP）`
+  // 全部信息行一次性写入 stdout：保证等待 "listening on" 的脚本能同时读到后面几行（避免读到半截日志的竞态）
+  const lines = [];
+  lines.push(`[ink-museum] listening on ${url} mode=${mode}`);
+  lines.push(`  墨馆后端 v${SERVER_VERSION}（零依赖 Node，SQLite + API + 静态同端口）`);
+  lines.push(`  API      ${url}/api/health`);
+  lines.push(`  模式     ${mode}${config.noStatic ? '（--no-static：只跑 API）' : '（同端口托管前台静态文件）'}`);
+  lines.push(`  静态目录 ${config.noStatic ? '已禁用' : config.publicDir}`);
+  lines.push(`  数据目录 ${config.dataDir}`);
+  lines.push(`  数据库   ${app.store.dbPath}（WAL）`);
+  lines.push(`  墨侍     mode=${config.agentMode}${config.llmConfigured ? `（LLM：${config.llmModel} @ ${config.llmBaseUrl}）` : '（脚本模式，未启用 LLM）'}`);
+  lines.push(`  管理端   ${config.adminToken ? '已启用（ADMIN_TOKEN）' : '未启用（ADMIN_TOKEN 为空 → 管理端 404）'}`);
+  lines.push(`  限流     ${config.rateLimitEnabled
+    ? `画卷 ${config.saveLimit.max} 次/${Math.round(config.saveLimit.windowMs / 1000)}s、报告 ${config.reportLimit.max} 次/${Math.round(config.reportLimit.windowMs / 1000)}s、墨侍 ${config.agentLimit.max} 次/${Math.round(config.agentLimit.windowMs / 1000)}s、读 ${config.readLimit.max} 次/${Math.round(config.readLimit.windowMs / 1000)}s（按 IP）`
     : '已关闭（RATE_LIMIT=off，仅限本地/测试）'}`);
-  console.log(`  已载入画卷 ${app.store.size()} 条${app.store.badLines() > 0 ? `（跳过坏行 ${app.store.badLines()} 行）` : ''}`);
-  if (!config.rateLimitEnabled) {
-    console.warn('[ink-museum] 警告：限流已关闭，请勿用于公网生产环境');
+  const migration = app.store.migration ?? { attempted: false, imported: 0, skipped: 0 };
+  lines.push(`  画卷     ${app.store.size()} 条${app.store.badLines() > 0 ? `（v1 JSONL 迁移跳过坏行 ${app.store.badLines()} 行）` : ''}`);
+  if (migration.attempted) {
+    lines.push(`  迁移     已从 v1 scrolls.jsonl 导入 ${migration.imported} 条（原文件保留）`);
   }
-  console.log('  按 Ctrl+C 停止');
+  lines.push('  按 Ctrl+C 停止');
+  process.stdout.write(`${lines.join('\n')}\n`);
 
   let shuttingDown = false;
   async function shutdown(signal) {
@@ -42,7 +51,7 @@ async function main() {
     try {
       await app.close();
       clearTimeout(force);
-      console.log('[ink-museum] 已退出');
+      console.log('[ink-museum] 已退出（WAL 已 checkpoint）');
       process.exit(0);
     } catch (error) {
       console.error(`[ink-museum] 退出时出错：${error?.message ?? error}`);

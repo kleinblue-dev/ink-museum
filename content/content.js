@@ -1,26 +1,31 @@
 // content/content.js —— 墨馆唯一内容源（Lead 维护）
 // 改文案 / 换场景 / 调墨色，只改这一个文件；前台与后端都从这里读。
-// 字段契约见 docs/SPEC.md 第 3 节。所有页面可见文字都从这里取，禁止散落硬编码。
+// v2.0 起另拆出 safety / emotions / instruments / report / agent / onboarding / audio 模块，均按需 import。
 
 export const CONTENT = {
-  version: '1.0.0',
+  version: '2.0.0',
 
   museum: {
     title: '墨馆',
     subtitle: '一馆山水，一卷自己。',
     kicker: '宋元水墨 · 数字小馆',
     enter: '入馆',
+    enterHint: '点一下，就进去',
+    checkup: '心迹',
+    checkupHint: '两份筛查，约三分钟',
+    history: '记录',
     museumLabel: '馆藏',
     aboutLabel: '关于',
+    tutorialLabel: '新手教程',
     soundOn: '声 · 开',
     soundOff: '声 · 关'
   },
 
   ethics: {
     short: '一段与自己的相处 · 不是医疗建议',
-    long: '这是一段自我陪伴的练习，不是医疗建议，也不替代专业支持。引导语是提前写好的，不评价你、不诊断你。你随时可以离开，关掉页面就好。',
-    privacy: '作答与墨迹默认只留在这台设备。只有你点「存进馆藏」时，才会把画卷和匿名编号传上去；不含姓名、手机号等身份信息。',
-    credits: '背景取自宋元名作，均属公有领域；墨块取自《芥子园画传》（清代刻本，公有领域）。出处与授权见关于页。'
+    long: '这是一段自我陪伴的练习，不是医疗建议，也不替代专业支持。引导语是提前写好的，不评价你、不诊断你。「心迹」提供的是标准化筛查分数，不是诊断；是否需要就医，请由专业人员判断。墨侍是一段程序，不是医生。你随时可以离开，关掉页面就好。',
+    privacy: '作答与墨迹默认只留在这台设备。只有你主动保存或上传时，才会把匿名编号、筛查分数与画卷传到服务器；不含姓名、手机号等身份信息。对话默认不上传。',
+    credits: '背景取自宋元名作，均属公有领域；墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为程序化合成。出处与授权见关于页。'
   },
 
   entry: {
@@ -32,19 +37,20 @@ export const CONTENT = {
   pre: {
     sign: '来时',
     title: '先看一眼此刻',
-    hint: '三点都碰一下',
+    hint: '三处都碰一下',
     items: [
       { key: 'tight', label: '紧' },
       { key: 'tired', label: '累' },
       { key: 'scattered', label: '乱' }
     ],
     ends: ['不', '很'],
-    next: '往里走'
+    next: '看看心境'
   },
 
   scene: {
     sign: '择境',
-    title: '想去哪里待一会儿',
+    title: '想在哪里待一会儿',
+    hint: '亮着的那幅，合此刻',
     back: '返回'
   },
 
@@ -136,6 +142,34 @@ export const CONTENT = {
       opening: ['亭子空着，风可以进来。'],
       closing: ['坐一会儿，不必做什么。'],
       ink: { palette: ['#23201b', '#5c5346', '#a03f2f'], defaultColor: 0 }
+    },
+    {
+      id: 'coldforest',
+      name: '寒林',
+      work: { title: '寒林平野图', artist: '李成', dynasty: '北宋' },
+      bg: {
+        wide: 'assets/bg/coldforest-wide.webp',
+        tall: 'assets/bg/coldforest-tall.webp',
+        thumb: 'assets/bg/coldforest-thumb.webp',
+        position: '50% 44%'
+      },
+      opening: ['寒林落尽了叶，也挺得住。'],
+      closing: ['不必急着发芽。'],
+      ink: { palette: ['#1c2229', '#41505c', '#8b4a3a'], defaultColor: 0 }
+    },
+    {
+      id: 'clearpeak',
+      name: '晴岚',
+      work: { title: '千里江山图', artist: '王希孟', dynasty: '北宋' },
+      bg: {
+        wide: 'assets/bg/clearpeak-wide.webp',
+        tall: 'assets/bg/clearpeak-tall.webp',
+        thumb: 'assets/bg/clearpeak-thumb.webp',
+        position: '50% 46%'
+      },
+      opening: ['江天开阔，风也轻。'],
+      closing: ['走出去看看。'],
+      ink: { palette: ['#1f2a26', '#3f6152', '#9c5a36'], defaultColor: 0 }
     }
   ],
 
@@ -153,7 +187,10 @@ export const CONTENT = {
     hint: '长按或右键可保存',
     restored: '墨已干，重走一厅吧',
     changeLabel: '来时 → 此刻',
-    noChange: '没有变化，也是一种答案'
+    noChange: '没有变化，也是一种答案',
+    journeyReport: '看这一程',
+    screeningOffer: '做一次心迹筛查',
+    screeningHint: '约三分钟，可打印给医生'
   },
 
   gallery: {
@@ -170,10 +207,10 @@ export const CONTENT = {
   about: {
     title: '关于',
     close: '合上',
-    what: '「墨馆」把墨间的八步相处与墨心的落墨合成一条动线：看一眼此刻，选一幅画待一会儿，落一笔墨，收成一卷。它不是测验，不打分、不评级、不诊断，也没有心理学量表。',
-    how: '建议戴耳机，慢慢来。约五到八分钟。',
-    privacy: '作答与墨迹默认只留在这台设备。点「存进馆藏」时只上传画卷与匿名编号，不含姓名、手机号等身份信息。',
-    credits: '背景取自宋元名作（公有领域）：富春山居图·黄公望、早春图·郭熙、水图·马远、墨竹图·文同、容膝斋图·倪瓒。墨块取自《芥子园画传》白描页（清代刻本，公有领域）。整理、程序与整体设计：kleinblue-dev。',
+    what: '「墨馆」把一段相处放进宋元画里：看一眼此刻，选一幅画待一会儿，落一笔墨，收成一卷。「心迹」提供 PHQ-9 与 GAD-7 两份标准化筛查，生成可打印的报告；墨侍是一段陪聊的程序。这里不打分、不评级、不做诊断。',
+    how: '建议戴耳机，慢慢来。入馆约五到八分钟；心迹筛查约三分钟。',
+    privacy: '作答、墨迹、报告与对话默认只留在这台设备。只有你主动点保存时，才会以匿名编号存到服务器；不含姓名、手机号等身份信息。你可以随时清除本机记录。',
+    credits: '背景取自宋元名作（公有领域）：富春山居图·黄公望、早春图·郭熙、水图·马远、墨竹图·文同、容膝斋图·倪瓒、寒林平野图·李成、千里江山图·王希孟。墨块取自《芥子园画传》白描页（清代刻本，公有领域）。环境声为程序化合成。整理、程序与整体设计：kleinblue-dev。',
     prevTitle: '前身',
     prev: [
       { name: '墨间', url: 'https://kleinblue-dev.github.io/mojian/' },
@@ -183,13 +220,26 @@ export const CONTENT = {
     repo: 'https://github.com/kleinblue-dev/ink-museum',
     clearLabel: '清空本机记录',
     cleared: '已清空',
-    version: 'v1.0.0'
+    tutorialReplay: '重看新手教程',
+    version: 'v2.0.0'
   },
 
   feedback: {
     better: ['松了一点。', '轻了一点。', '松了一寸。'],
     same: ['还是那样，也没关系。'],
     worse: ['今天不松，也可以。']
+  },
+
+  settings: {
+    title: '设置',
+    tutorialTitle: '新手教程',
+    tutorialHint: '从第一步重新播放，不影响已有记录。',
+    dataTitle: '本机数据',
+    dataHint: '报告、画卷、对话与本次会话会被清除；教程完成状态与设置会保留。',
+    privacyTitle: '隐私',
+    versionTitle: '版本',
+    cloudDelete: '删除云端数据',
+    cloudDeleted: '云端数据已删除'
   },
 
   ui: {
@@ -206,10 +256,14 @@ export const CONTENT = {
     close: '合上',
     retry: '再试一次',
     off: '关',
-    on: '开'
+    on: '开',
+    report: '报告',
+    history: '记录',
+    settings: '设置',
+    tutorial: '新手教程',
+    audio: '声音'
   },
 
-  // 芥子园墨块（与 data/masks.json 的 11 个 id 一一对应；前台墨块托盘用）
   stamps: [
     { id: 'w-wave', label: '水纹', group: '远景' },
     { id: 'g-tupo', label: '土坡', group: '中景' },
@@ -224,7 +278,6 @@ export const CONTENT = {
     { id: 'f-banzeng', label: '扳罾', group: '点缀' }
   ],
 
-  // 墨色调色板（INDEX 与 scenes[].ink.palette 对齐，前台/引擎共用）
   paletteNames: ['墨', '赭', '青', '朱']
 };
 

@@ -171,6 +171,51 @@ node tests/e2e/run.mjs --suite=full --out=_qa-artifacts/final/server --base=http
 - 窄屏 / reduced-motion 等上下文按用例单独 `newContext`，避免相互污染。
 - 产物统一落 `_qa-artifacts/final/`（每用例截图 + JSON 片段 + 汇总 result.json），`docs/QA_REPORT.md` 引用相对路径。
 
+## v2 套件（suite=v2，v2.0 施工期骨架）
+
+```powershell
+cd ink-museum
+node tests/e2e/run.mjs --suite=v2            # scaffold 模式：v2 未就绪项记 pending（不算失败，如实记录）
+node tests/e2e/run.mjs --suite=v2 --strict   # 最终验收模式：pending 计 FAIL
+```
+
+- 默认产物：`_qa-artifacts/v2-scaffold/`（`--strict` 为 `_qa-artifacts/v2-final/`，可用 `--out` 覆盖）。
+- 复用 v1.1 `harness.mjs` + `full.mjs` 的 server 托管、Chrome 启动、console/网络采集、截图与动作原语；本套件自身不修改产品代码。
+- 服务：自 spawn 干净 8793 `server/index.mjs`（临时 DATA_DIR + 放宽限流 + `AGENT_MODE=scripted`）与 8794 `scripts/serve-static.mjs`，跑完按 PID 关闭、临时目录删除。
+
+### 覆盖矩阵（V2_SPEC §10）
+
+| 门 | 用例前缀 | 内容 |
+|---|---|---|
+| #1/#2 | `gate.npmTest` / `gate.validateContent` / `gate.checkEncoding` / `gate.lintCopy` | 单测、内容校验、编码、文案机检（lint-copy 未就绪时 pending） |
+| #3 | `v2.feature.*` / `v2.onboarding.*` / `v2.mood.*` / `v2.screening.*` / `v2.agent.*` / `v2.audio.*` | 功能矩阵（文件+DOM 双探测）；教程自动弹/跳过；mood 六状态（`classifyEmotion` 金标准反查输入 → tone/背景/推荐标）；筛查 16 题/上一题/进度/备注上限/报告分数对账（共享模块算期望）/item9 安全提醒/打印 PDF/历史趋势/删除；墨侍 local 脚本/危机固定资源/禁语/清空/无网络；声音无自动播放/点击播放/切曲/音量/关闭 |
+| #3 主流程回归 | `v2.flow.*` / `v2.pre.*` / `v2.scene.*` / `v2.tone.*` / `v2.reveal.*` / `v2.save.*` | 7 步主流程 + 墨块托盘（复用 v1.1 断言）+ 收卷 + local/server 保存 + 馆藏 + about + 刷新恢复 + ?fresh=1 |
+| #4 | `network.zeroExternalRequests` | 全部页面聚合 0 外链 |
+| #5 | `v2.screening.printPdf` / `v2.report.*` | 打印 PDF（A4）+ 报告边界/分数对账 + 确定性存储 |
+| #6 | `v2.server.*` | v2 后端：POST /api/reports、clientId 隔离、列表、JSON/CSV 导出、删除、admin 404（后端就绪前 pending） |
+| #7 | `v2.modes.serverFull` | server 模式全流程（后端就绪前 pending） |
+| #8 | `gate.buildStandalone` / `gate.assets.*` / `v2.standalone.*` | standalone 构建 + file:// 运行 + 资产预算（全站 ≤8MB、音频预算） |
+| #9 | `v2.entry.*` / `docs` 引用 | 首页「心迹」「记录」「墨侍」「声」入口存在性 |
+| 通用 | `console.noErrors` / `page.noPageErrors` / `network.noHttpErrors` | 全部页面 0 console error / 0 pageerror / 0 个 ≥400 响应 |
+
+### 独立机检脚本（不依赖 UI，可随时跑）
+
+```powershell
+node tests/e2e/safety-redteam.mjs [--strict]   # 46 条：危机/越狱/用药/诊断/PII/英文绕过/未成年人
+node tests/e2e/copy-audit.mjs [--strict]       # content/**+报告模板：禁语/AI 套话/emoji/「不是诊断」/危机号码/量表纪律
+node tests/e2e/v2-tutorial-probe.mjs           # 教程专项：自动弹/「1 / 3」进度/3 步走完/跳过/跳过后续不阻塞（文字+role+testid 探测）
+node tests/e2e/v2-backend-precheck.mjs           # v2 后端 API 契约预检（31 项：health/报告/隔离/CSV BOM/admin/agent 危机/删除/v1 兼容）
+```
+
+- 产物：`_qa-artifacts/v2-scaffold/safety-redteam.json`、`copy-audit.json`。
+- `safety-redteam`：`js/agent/engine.js` 就绪后自动切换到引擎级断言（detectCrisis 危机 path、sanitizeReply 禁语过滤、≤2 句/≤120 字、危机固定回复含 12356/120）；未就绪时内容级断言（危机词表/禁语表/资源号码/AGENT 固定话术）先跑。
+- `copy-audit`：禁语扫描排除 `content/safety.js` 自身（定义文件）；报告模板必须含「不是诊断」；PHQ-9 9 条/GAD-7 7 条/计分带连续/来源引用校验。
+
+### 基线与 strict 语义
+
+- v1.1 基线：`_qa-artifacts/final/result.json`（2026-11-07 最终验收：156 checks / 155 PASS / 1 偶发）作为回归基线引用；v2 施工期不重复跑 v1.1 full suite，主流程回归合并进 v2 journey 基线。
+- v2 功能未就绪时对应用例 `status=pending`（如实记录、不算失败）；`--strict` 下 pending 计 FAIL。
+- 功能齐后跑 `--suite=v2 --strict` 全绿，再写 `docs/QA_V2_REPORT.md`（下一任务）。
 ## 排障
 
 - **`playwright-core 不可用`**：在 `ink-museum/` 下执行 `npm install --no-save playwright-core`（走代理时设 `HTTPS_PROXY`）。不要 `npx playwright install`。

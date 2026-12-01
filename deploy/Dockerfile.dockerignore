@@ -1,0 +1,19 @@
+# Dockerfile 专用 ignore（BuildKit：deploy/Dockerfile 同目录下的 Dockerfile.dockerignore）
+# 路径相对构建上下文根（仓库根 ink-museum/），用于缩小镜像构建上下文。
+# 排除：版本库、依赖、QA 产物、构建产物、文档/脚本（运行期不需要）、本地数据与环境变量。
+.git
+.gitignore
+.github
+node_modules
+_qa-artifacts
+dist
+tests
+docs
+deploy
+scripts
+*.log
+.env
+.env.*
+server/data
+*.tar
+*.zip

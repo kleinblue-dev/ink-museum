@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'dist');
@@ -41,11 +42,7 @@ function collect(fromAbs) {
   const rest = lines.filter((ln) => !/^\s*import\s/.test(ln)).join('\n');
   if (/^\s*import\s/m.test(rest) || /\bexport\s+\{/.test(rest) || /\bexport\s+\*/m.test(rest)) err(path.relative(ROOT, fromAbs) + ' 含打包器不支持的 import/export 形式');
   if (/\bimport\s*\(/.test(rest)) err(path.relative(ROOT, fromAbs) + ' 含动态 import()，打包器不支持');
-  if (/^\s*export\s+default\b/m.test(rest)) {
-    if (/content[\\/]content\.js$/.test(fromAbs)) {
-      // content.js 的 default 导出不被使用，剥掉
-    } else err(path.relative(ROOT, fromAbs) + ' 含 export default，请改具名导出');
-  }
+  // 默认导出不被任何模块 import；拼接前统一剥掉（content/assessment 模块保留 default 仅供 Node 直接 import）
   let out = rest
     .replace(/^export\s+default\s+[A-Za-z_$][\w$]*\s*;?\s*$/gm, '')
     .replace(/^export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, '');
@@ -61,9 +58,9 @@ if (!exists(ENTRY)) { console.error(ENTRY + ' 不存在'); process.exit(1); }
 collect(entryAbs);
 
 // ---------- 资源内联 ----------
-const MIME = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+const MIME = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.m4a': 'audio/mp4' };
 const assetCache = new Map();
-const assetRe = /(?:\.\.\/)?assets\/[\w\-./]+\.(?:webp|png|jpg|jpeg|svg|ico)/g;
+const assetRe = /(?:\.\.\/)?assets\/[\w\-./]+\.(?:webp|png|jpg|jpeg|svg|ico|m4a)/g;
 function inlineAsset(p) {
   const norm = p.replace(/^\.\.\//, '');
   if (assetCache.has(norm)) return assetCache.get(norm);
@@ -130,6 +127,16 @@ html = htmlOut;
 // 残留引用检查
 const leftovers = [...html.matchAll(/(?:src|href)=["']((?:\.\.\/)?(?:js|css|assets)\/[^"']+)["']/g)].map((x) => x[1]);
 if (leftovers.length) err('仍有未内联的本地引用：' + [...new Set(leftovers)].join(', '));
+
+// 语法门：拼接后的 module 必须先通过 node --check（捕获顶层重复声明等拼接冲突）
+const syntaxCheckFile = path.join(OUT, '.standalone-check.mjs');
+fs.mkdirSync(OUT, { recursive: true });
+fs.writeFileSync(syntaxCheckFile, bundle, 'utf8');
+const check = spawnSync(process.execPath, ['--check', syntaxCheckFile], { encoding: 'utf8' });
+if (check.status !== 0) {
+  err('standalone bundle 语法检查失败：' + (check.stderr || check.stdout || '').split('\n').slice(0, 8).join(' | '));
+}
+fs.rmSync(syntaxCheckFile, { force: true });
 
 fs.mkdirSync(OUT, { recursive: true });
 const outFile = path.join(OUT, 'standalone.html');

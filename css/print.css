@@ -1,0 +1,307 @@
+/* css/print.css — 打印 / 存为 PDF：只留报告，A4，页边距 16mm，黑白可读。
+   页面结构约定：报告浮层 = #layers > .overlay.report-overlay（js/report-ui.js 添加该类）。 */
+
+@page {
+  size: A4 portrait;
+  margin: 16mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body {
+    font-family: var(--serif);
+    font-size: 10.5pt;
+    line-height: 1.65;
+  }
+
+  /* 隐藏展厅、角标、toast、grain 等所有非浮层元素 */
+  body > * {
+    display: none !important;
+  }
+
+  /* 只保留浮层容器，并把它从 fixed 全屏压回普通文档流 */
+  body > #layers {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    pointer-events: auto !important;
+    z-index: auto !important;
+  }
+
+  /* 只显示报告浮层；馆藏 / 关于 / 墨侍等一律不打印 */
+  #layers > * {
+    display: none !important;
+  }
+
+  #layers > .overlay.report-overlay {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    background: #fff !important;
+  }
+
+  .report-overlay .overlay-panel.report-panel {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    padding: 0 !important;
+  }
+
+  .report-overlay .report-body {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  /* 统一黑白：去掉暗底、阴影、彩色与渐变，正文一律黑字 */
+  .report-overlay,
+  .report-overlay * {
+    color: #000 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .report-overlay a {
+    color: #000 !important;
+    text-decoration: underline;
+  }
+
+  .report-overlay .overlay-head {
+    display: flex !important;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 6mm;
+    margin: 0 0 5mm !important;
+    padding: 0 0 3mm !important;
+    border-bottom: 1px solid #444 !important;
+    page-break-after: avoid;
+    break-after: avoid;
+  }
+
+  .report-overlay .report-titles {
+    gap: 2mm;
+  }
+
+  .report-overlay .overlay-title {
+    color: #000 !important;
+    font-size: 18pt !important;
+    line-height: 1.3 !important;
+    letter-spacing: 0.12em !important;
+  }
+
+  .report-overlay .overlay-sub {
+    color: #333 !important;
+    font-size: 9pt !important;
+    letter-spacing: 0.12em !important;
+  }
+
+  .report-overlay .report-head-side {
+    display: block !important;
+    text-align: right;
+  }
+
+  .report-overlay .report-badge {
+    display: inline-block !important;
+    padding: 1mm 3mm !important;
+    border: 1px solid #000 !important;
+    border-radius: 0 !important;
+    color: #000 !important;
+    font-size: 8pt !important;
+    letter-spacing: 0.16em !important;
+  }
+
+  .report-overlay .report-head-time {
+    margin: 2mm 0 0 !important;
+    color: #333 !important;
+    font-size: 8pt !important;
+  }
+
+  /* 按钮与关闭不打印 */
+  .report-overlay .overlay-close,
+  .report-overlay .report-actions {
+    display: none !important;
+  }
+
+  .report-overlay .report-section {
+    margin: 0 0 5mm !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .report-overlay .report-section-title {
+    margin: 0 0 2mm !important;
+    padding-bottom: 1mm !important;
+    color: #333 !important;
+    font-size: 8.5pt !important;
+    letter-spacing: 0.24em !important;
+    border-bottom: 1px solid #bbb !important;
+  }
+
+  .report-overlay .report-lead {
+    color: #000 !important;
+    font-size: 11.5pt !important;
+    line-height: 1.7 !important;
+  }
+
+  .report-overlay .report-scales {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 4mm !important;
+  }
+
+  .report-overlay .report-scale-card {
+    padding: 3mm !important;
+    border: 1px solid #555 !important;
+    border-radius: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .report-overlay .report-scale-title {
+    font-size: 9pt !important;
+    color: #000 !important;
+    margin: 0 0 1.5mm !important;
+  }
+
+  .report-overlay .report-scale-number {
+    color: #000 !important;
+    font-size: 22pt !important;
+    line-height: 1.1 !important;
+  }
+
+  .report-overlay .report-scale-unit,
+  .report-overlay .report-scale-band {
+    color: #222 !important;
+    font-size: 8.5pt !important;
+  }
+
+  .report-overlay .report-scale-sentence {
+    color: #222 !important;
+    font-size: 9pt !important;
+    line-height: 1.6 !important;
+  }
+
+  .report-overlay .report-sleep {
+    margin-top: 3mm !important;
+    padding-top: 2mm !important;
+    border-top: 1px solid #bbb !important;
+  }
+
+  .report-overlay .report-stat-row {
+    display: flex !important;
+    gap: 4mm !important;
+  }
+
+  .report-overlay .report-stat-label {
+    min-width: 20mm !important;
+    color: #333 !important;
+    font-size: 8.5pt !important;
+  }
+
+  .report-overlay .report-stat-value {
+    color: #000 !important;
+    font-size: 9.5pt !important;
+  }
+
+  .report-overlay .report-list {
+    color: #000 !important;
+    font-size: 9.5pt !important;
+    line-height: 1.7 !important;
+  }
+
+  .report-overlay .report-emotion-flow {
+    color: #000 !important;
+    font-size: 11pt !important;
+  }
+
+  .report-overlay .report-emotion-summary,
+  .report-overlay .report-emotion-note,
+  .report-overlay .report-exploratory,
+  .report-overlay .report-trend-line,
+  .report-overlay .report-doctor-text,
+  .report-overlay .report-print-hint,
+  .report-overlay .report-boundary,
+  .report-overlay .report-disclaimer,
+  .report-overlay .report-version,
+  .report-overlay .report-safety-note {
+    color: #222 !important;
+    font-size: 9pt !important;
+    line-height: 1.65 !important;
+  }
+
+  /* 安全提醒：最重的一道框；黑白下用粗边框与字号区分，不用红色 */
+  .report-overlay .report-section--safety {
+    padding: 3mm 4mm !important;
+    border: 1px solid #000 !important;
+    border-left: 2.5pt solid #000 !important;
+    border-radius: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .report-overlay .report-safety-headline {
+    color: #000 !important;
+    font-size: 12pt !important;
+    margin: 0 0 2mm !important;
+  }
+
+  .report-overlay .report-safety-line {
+    color: #000 !important;
+    font-size: 10pt !important;
+    line-height: 1.65 !important;
+    margin: 0 0 1mm !important;
+  }
+
+  .report-overlay .report-resources {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 2mm 8mm !important;
+    margin: 2mm 0 0 !important;
+  }
+
+  .report-overlay .report-resource {
+    display: inline-flex !important;
+    gap: 2mm !important;
+  }
+
+  .report-overlay .report-resource-label {
+    color: #333 !important;
+    font-size: 8.5pt !important;
+  }
+
+  .report-overlay .report-resource-value {
+    color: #000 !important;
+    font-size: 12pt !important;
+    text-decoration: none !important;
+  }
+
+  /* 报告很长时，让「如果去看医生」与来源尽量整块换页 */
+  .report-overlay .report-section--doctor,
+  .report-overlay .report-section:last-child {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

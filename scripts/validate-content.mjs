@@ -1,4 +1,4 @@
-// 内容纪律 + 资产门禁。用法：node scripts/validate-content.mjs [--allow-missing-assets]
+// 内容 + 资产 + 安全门禁（v2）。用法：node scripts/validate-content.mjs [--allow-missing-assets]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,108 +9,137 @@ const errors = [];
 const warns = [];
 const err = (m) => errors.push(m);
 const warn = (m) => warns.push(m);
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const exists = (p) => fs.existsSync(path.join(ROOT, p));
 const chars = (s) => [...String(s ?? '')].length;
+const importLocal = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
 
-const REQUIRED_FILES = ['index.html', 'js/main.js', 'css/style.css', 'content/content.js', 'data/masks.json'];
+const REQUIRED_FILES = [
+  'index.html', 'js/main.js', 'css/base.css', 'content/content.js', 'content/safety.js',
+  'content/emotions.js', 'content/instruments.js', 'content/report.js', 'content/agent.js',
+  'content/onboarding.js', 'content/audio.js', 'data/masks.json',
+  'js/assessment/emotion.js', 'js/assessment/scales.js', 'js/assessment/report.js',
+  'js/agent/engine.js', 'js/agent-ui.js',
+  'server/index.mjs', 'scripts/lint-copy.mjs'
+];
 
-let CONTENT;
+let CONTENT, SAFETY, EMOTIONS, MOOD_CHECK, PHQ9, GAD7, ASSESSMENT, AUDIO, ONBOARDING, REPORT;
 try {
-  ({ CONTENT } = await import(pathToFileURL(path.join(ROOT, 'content/content.js')).href));
+  ({ CONTENT } = await importLocal('content/content.js'));
+  ({ SAFETY } = await importLocal('content/safety.js'));
+  ({ EMOTIONS, MOOD_CHECK } = await importLocal('content/emotions.js'));
+  ({ PHQ9, GAD7, ASSESSMENT } = await importLocal('content/instruments.js'));
+  ({ AUDIO } = await importLocal('content/audio.js'));
+  ({ ONBOARDING } = await importLocal('content/onboarding.js'));
+  ({ REPORT } = await importLocal('content/report.js'));
 } catch (e) {
-  console.error('无法 import content/content.js:', e.message);
+  console.error('无法 import 内容模块：', e.message);
   process.exit(1);
 }
-if (!CONTENT) { console.error('content/content.js 没有导出 CONTENT'); process.exit(1); }
 
-// ---------- 结构 ----------
 const need = (obj, pathStr, test = (v) => v !== undefined && v !== null && v !== '') => {
   const parts = pathStr.split('.');
   let cur = obj;
   for (const p of parts) { if (cur == null || typeof cur !== 'object') { cur = undefined; break; } cur = cur[p]; }
-  if (!test(cur)) err(`缺少/非法字段 content.${pathStr}`);
+  if (!test(cur)) err('缺少/非法字段 ' + pathStr);
   return cur;
 };
-const strMax = (v, n, label) => { if (typeof v !== 'string' || chars(v) > n) err(`${label} 应为 ≤${n} 字的中文字符串，实际: ${JSON.stringify(v)}`); };
+const strMax = (v, n, label) => { if (typeof v !== 'string' || chars(v) > n) err(label + ' 应为 ≤' + n + ' 字，实际：' + JSON.stringify(v)); };
 
-need(CONTENT, 'version'); if (!/^\d+\.\d+\.\d+$/.test(CONTENT.version || '')) err('content.version 必须是 semver');
-need(CONTENT, 'museum.title'); strMax(CONTENT.museum?.title, 4, 'museum.title');
-strMax(CONTENT.museum?.subtitle, 20, 'museum.subtitle');
-strMax(CONTENT.museum?.kicker, 16, 'museum.kicker');
-['enter', 'museumLabel', 'aboutLabel', 'soundOn', 'soundOff'].forEach((k) => need(CONTENT, 'museum.' + k));
+// ---------- 版本/基础 ----------
+need(CONTENT, 'version');
+if (!/^2\.\d+\.\d+$/.test(CONTENT.version || '')) err('content.version 必须是 2.x.y');
+need(SAFETY, 'crisis.hotline');
+if (SAFETY.crisis.hotline !== '12356') err('危机热线必须是 12356');
+if (!Array.isArray(SAFETY.crisisKeywords) || SAFETY.crisisKeywords.length < 15) err('危机词表过短');
+if (!Array.isArray(SAFETY.forbiddenClaims) || SAFETY.forbiddenClaims.length < 10) err('禁语表过短');
+if (!SAFETY.resources || SAFETY.resources.length < 3) err('危机资源不足');
 
-need(CONTENT, 'ethics.short'); strMax(CONTENT.ethics.short, 30, 'ethics.short');
-need(CONTENT, 'ethics.long'); strMax(CONTENT.ethics.long, 200, 'ethics.long');
-need(CONTENT, 'ethics.privacy'); strMax(CONTENT.ethics.privacy, 200, 'ethics.privacy');
-need(CONTENT, 'ethics.credits'); strMax(CONTENT.ethics.credits, 200, 'ethics.credits');
+// ---------- 量表结构（原始条目纪律） ----------
+if (PHQ9.items.length !== 9) err('PHQ-9 必须 9 题');
+if (GAD7.items.length !== 7) err('GAD-7 必须 7 题');
+if (PHQ9.safetyItemIndex !== 8) err('PHQ-9 第 9 题必须是安全题');
+for (const scale of [PHQ9, GAD7]) {
+  if (scale.bands[0].min !== 0) err(scale.name + ' 区间必须从 0 开始');
+  if (scale.bands[scale.bands.length - 1].max !== scale.items.length * 3) err(scale.name + ' 区间上限错误');
+  if (!scale.citation || !scale.license) err(scale.name + ' 缺少来源/许可');
+}
+if (!ASSESSMENT.disclaimer || !ASSESSMENT.sources || ASSESSMENT.sources.length < 2) err('ASSESSMENT 缺少免责/来源');
+if (REPORT.disclaimer.indexOf('诊断') < 0) err('报告免责必须写明「不是诊断」');
+if (REPORT.sources.boundary.indexOf('诊断') < 0) err('报告边界文案缺少诊断说明');
+if (!SCREENING_UIHasDoctor()) err('筛查介绍必须写明「不是诊断」');
+function SCREENING_UIHasDoctor() {
+  try {
+    const raw = fs.readFileSync(path.join(ROOT, 'content/report.js'), 'utf8');
+    return raw.includes('不是诊断');
+  } catch { return false; }
+}
 
-need(CONTENT, 'entry.bg.wide'); need(CONTENT, 'entry.bg.tall');
-need(CONTENT, 'pre.items'); if (!Array.isArray(CONTENT.pre?.items) || CONTENT.pre.items.length !== 3) err('pre.items 必须是 3 项');
-need(CONTENT, 'pre.next'); strMax(CONTENT.pre?.next, 6, 'pre.next');
-need(CONTENT, 'post.moods'); if (!Array.isArray(CONTENT.post?.moods) || CONTENT.post.moods.length !== 4) err('post.moods 必须是 4 项');
-need(CONTENT, 'post.moodLabel'); strMax(CONTENT.post?.moodLabel, 14, 'post.moodLabel');
-need(CONTENT, 'line.replies'); if (!Array.isArray(CONTENT.line?.replies) || CONTENT.line.replies.length !== 3) err('line.replies 必须是 3 项');
-need(CONTENT, 'ink.hint'); strMax(CONTENT.ink?.hint, 14, 'ink.hint');
-['undo', 'clear', 'brush', 'stamp', 'tone', 'size', 'rotate'].forEach((k) => need(CONTENT, 'ui.' + k));
-
-if (!Array.isArray(CONTENT.scenes) || CONTENT.scenes.length !== 4) err('scenes 必须是 4 个展厅');
-const ids = new Set();
-const REQUIRED_WORKS = { spring: '郭熙', water: '马远', bamboo: '文同', pavilion: '倪瓒' };
+// ---------- 情绪/场景 ----------
+if (!Array.isArray(EMOTIONS) || EMOTIONS.length !== 6) err('必须有 6 个情绪状态');
+if (!MOOD_CHECK.valence || MOOD_CHECK.valence.options.length !== 3) err('心境题需要 3 个选项');
+if (!MOOD_CHECK.sleep || MOOD_CHECK.sleep.options.length !== 3) err('睡眠题需要 3 个选项');
+if (!Array.isArray(CONTENT.scenes) || CONTENT.scenes.length !== 6) err('必须有 6 个展厅');
+const sceneIds = new Set();
+const emotionSceneIds = new Set((EMOTIONS || []).map((e) => e.sceneId));
 for (const [i, sc] of (CONTENT.scenes || []).entries()) {
-  const at = `scenes[${i}]`;
-  ['id', 'name', 'work.title', 'work.artist', 'work.dynasty', 'bg.wide', 'bg.tall', 'bg.thumb', 'bg.position'].forEach((k) => need(sc, k, (v) => v !== undefined && v !== null && v !== ''));
-  if (ids.has(sc.id)) err(`${at}.id 重复: ${sc.id}`); ids.add(sc.id);
-  strMax(sc.name, 4, `${at}.name`);
-  if (chars(sc.work?.title) > 8) err(`${at}.work.title 过长`);
-  if (chars(sc.work?.artist) > 4) err(`${at}.work.artist 过长`);
-  if (!Array.isArray(sc.opening) || sc.opening.length < 1 || sc.opening.length > 2) err(`${at}.opening 需 1–2 句`);
-  if (!Array.isArray(sc.closing) || sc.closing.length < 1 || sc.closing.length > 2) err(`${at}.closing 需 1–2 句`);
-  (sc.opening || []).concat(sc.closing || []).forEach((ln, j) => { if (chars(ln) > 18) err(`${at} 第${j + 1}句过长（>18字）: ${ln}`); });
-  if (!Array.isArray(sc.ink?.palette) || sc.ink.palette.length < 2 || sc.ink.palette.length > 4) err(`${at}.ink.palette 需 2–4 色`);
-  (sc.ink?.palette || []).forEach((hex) => { if (!/^#[0-9a-fA-F]{6}$/.test(hex)) err(`${at}.ink.palette 非法色值: ${hex}`); });
-  if (typeof sc.ink?.defaultColor !== 'number' || sc.ink.defaultColor < 0 || sc.ink.defaultColor >= (sc.ink.palette?.length || 0)) err(`${at}.ink.defaultColor 越界`);
+  const at = 'scenes[' + i + ']';
+  ['id', 'name', 'work.title', 'work.artist', 'work.dynasty', 'bg.wide', 'bg.tall', 'bg.thumb', 'bg.position'].forEach((k) => need(sc, k));
+  if (sceneIds.has(sc.id)) err(at + '.id 重复: ' + sc.id);
+  sceneIds.add(sc.id);
+  strMax(sc.name, 4, at + '.name');
+  if (!emotionSceneIds.has(sc.id)) warns.push('展厅 ' + sc.id + ' 没有被任何情绪状态使用');
+  if (sc.opening.length > 2 || sc.closing.length > 2) err(at + ' opening/closing 超过 2 句');
+  (sc.opening || []).concat(sc.closing || []).forEach((line) => { if (chars(line) > 18) err(at + ' 诗句过长：' + line); });
+  if (!Array.isArray(sc.ink?.palette) || sc.ink.palette.length < 2) err(at + '.ink.palette 至少 2 色');
 }
-if (ids.size !== 4) err('scene id 必须覆盖 spring/water/bamboo/pavilion');
-for (const [id, artist] of Object.entries(REQUIRED_WORKS)) {
-  const sc = (CONTENT.scenes || []).find((s) => s.id === id);
-  if (sc && sc.work?.artist !== artist) warn(`scenes.${id} 的画家是 ${sc.work?.artist}，预期 ${artist}（替代作品需在 CREDITS 说明）`);
+for (const emotion of EMOTIONS || []) {
+  if (!sceneIds.has(emotion.sceneId)) err('情绪 ' + emotion.id + ' 指向不存在的展厅 ' + emotion.sceneId);
+  if (!emotion.toneId || !emotion.summary) err('情绪 ' + emotion.id + ' 缺少 toneId/summary');
 }
+if (!ONBOARDING.steps || ONBOARDING.steps.length !== 3) err('新手教程必须 3 步');
+if (!AUDIO.tracks || AUDIO.tracks.length < 2) err('环境声至少 2 条');
 
-// ---------- 文案纪律 ----------
-const forb = ['治疗', '疗愈', '治愈', '疗效', '包治', '抑郁症', '焦虑症', '疗效显著'];
-const serialized = JSON.stringify(CONTENT);
-for (const w of forb) if (serialized.includes(w)) err(`文案含违禁词「${w}」（不能宣称医疗效果）`);
+// ---------- 文案纪律（基础项；详细扫描见 lint-copy） ----------
+const forb = ['疗愈', '治愈', '疗效', '包治', '抑郁症', '焦虑症', '保证治好', '百分百', '准确率'];
+const serialized = JSON.stringify(CONTENT) + JSON.stringify(EMOTIONS) + JSON.stringify(AUDIO);
+for (const w of forb) if (serialized.includes(w)) err('文案出现违禁词「' + w + '」');
+if (/MBTI/i.test(serialized)) err('不允许出现 MBTI');
 
 // ---------- 资产 ----------
-const assetPaths = [];
-for (const sc of CONTENT.scenes || []) for (const k of ['wide', 'tall', 'thumb']) assetPaths.push(sc.bg[k]);
-assetPaths.push(CONTENT.entry?.bg?.wide, CONTENT.entry?.bg?.tall,
-  'assets/paper-tile.webp', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png');
-const BUDGET = { wide: 220 * 1024, tall: 180 * 1024, thumb: 60 * 1024, 'paper-tile': 40 * 1024, 'icon-192': 120 * 1024, 'icon-512': 300 * 1024 };
+const assets = [];
+for (const sc of CONTENT.scenes || []) for (const k of ['wide', 'tall', 'thumb']) assets.push(sc.bg[k]);
+assets.push(CONTENT.entry?.bg?.wide, CONTENT.entry?.bg?.tall, 'assets/paper-tile.webp',
+  'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/og-image.webp');
+for (const track of AUDIO.tracks || []) assets.push(track.src);
+const BUDGET = {
+  wide: 220 * 1024, tall: 180 * 1024, thumb: 60 * 1024, 'paper-tile': 40 * 1024,
+  'icon-192': 120 * 1024, 'icon-512': 300 * 1024, og: 400 * 1024, audio: 1.7 * 1024 * 1024
+};
 const missing = [];
-for (const p of assetPaths) {
-  if (!p) continue;
+for (const p of assets.filter(Boolean)) {
   if (!exists(p)) { missing.push(p); continue; }
   const size = fs.statSync(path.join(ROOT, p)).size;
-  const kind = /-wide\.webp$/.test(p) ? 'wide' : /-tall\.webp$/.test(p) ? 'tall' : /-thumb\.webp$/.test(p) ? 'thumb' : /paper-tile/.test(p) ? 'paper-tile' : /icon-192/.test(p) ? 'icon-192' : /icon-512/.test(p) ? 'icon-512' : null;
-  if (kind && size > BUDGET[kind]) err(`${p} 超预算：${(size / 1024).toFixed(0)}KB > ${(BUDGET[kind] / 1024).toFixed(0)}KB`);
-  if (size < 4 * 1024) warn(`${p} 只有 ${(size / 1024).toFixed(1)}KB，可能不是有效图片`);
+  let kind = null;
+  if (/-wide\.webp$/.test(p)) kind = 'wide';
+  else if (/-tall\.webp$/.test(p)) kind = 'tall';
+  else if (/-thumb\.webp$/.test(p)) kind = 'thumb';
+  else if (/paper-tile/.test(p)) kind = 'paper-tile';
+  else if (/icon-192/.test(p)) kind = 'icon-192';
+  else if (/icon-512/.test(p)) kind = 'icon-512';
+  else if (/og-image/.test(p)) kind = 'og';
+  else if (/\.m4a$/.test(p)) kind = 'audio';
+  if (kind && size > BUDGET[kind]) err(p + ' 超预算：' + (size / 1024).toFixed(0) + 'KB > ' + (BUDGET[kind] / 1024).toFixed(0) + 'KB');
+  if (/\.m4a$/.test(p) && size < 900 * 1024) err(p + ' 音频过小/损坏：' + (size / 1024).toFixed(1) + 'KB（应 ≈1MB）');
 }
 if (missing.length) {
-  const msg = `资产缺失 ${missing.length} 个：` + missing.join(', ');
+  const msg = '资产缺失 ' + missing.length + ' 个：' + missing.join(', ');
   if (allowMissing) warn(msg + '（--allow-missing-assets 放行）'); else err(msg);
 }
-for (const f of REQUIRED_FILES) if (!exists(f) && !f.startsWith('css/') && !f.startsWith('js/')) err(`缺文件：${f}`);
+for (const f of REQUIRED_FILES) if (!exists(f)) err('缺文件：' + f);
 
 // ---------- 输出 ----------
-const fmt = (kb) => (kb / 1024).toFixed(0) + 'KB';
-console.log('墨馆 · 内容与资产校验');
-console.log(`  version=${CONTENT.version}  scenes=${(CONTENT.scenes || []).map((s) => s.id).join('/')}`);
-for (const p of assetPaths.filter(Boolean)) {
-  if (!exists(p)) continue;
-  console.log(`  ${fmt(fs.statSync(path.join(ROOT, p)).size).padStart(6)}  ${p}`);
-}
-if (warns.length) { console.log('\nWARN'); warns.forEach((w) => console.log('  - ' + w)); }
-if (errors.length) { console.log('\nERROR'); errors.forEach((e) => console.log('  - ' + e)); process.exit(1); }
-console.log(`\nPASS 0 error / ${warns.length} warn`);
+if (warns.length) { console.log('WARN'); warns.forEach((w) => console.log('  - ' + w)); }
+if (errors.length) { console.log('ERROR'); errors.forEach((e) => console.log('  - ' + e)); process.exit(1); }
+console.log('墨馆 v2 内容/资产门禁 PASS');
+console.log('  version=' + CONTENT.version + ' scenes=' + CONTENT.scenes.map((s) => s.id).join('/') + ' emotions=' + EMOTIONS.map((e) => e.id).join('/'));
+console.log('  资产 ' + assets.filter(Boolean).length + ' 个，量表 ' + (PHQ9.items.length + GAD7.items.length) + ' 题，危机热线 ' + SAFETY.crisis.hotline);

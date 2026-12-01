@@ -1,7 +1,7 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "2.0.0",
   "project": "ink-museum",
-  "note": "背景取自 Wikimedia Commons 公有领域（PD-old / PD-Art / CC0）宋元水墨名作；裁切、去题跋藏印、修补扫描/册页竖缝、暖纸白平衡、近单色、轻暗角由 scripts/assets/fetch_and_compose.py 完成。程序生成部分（宣纸底 / 纸纹 / 图标）不涉第三方版权。",
+  "note": "背景取自 Wikimedia Commons 公有领域（PD-old / PD-Art / CC0）宋元水墨名作；裁切、去题跋藏印、修补扫描/册页竖缝、暖纸白平衡、近单色、轻暗角由 scripts/assets/fetch_and_compose.py 完成；v2.0 新增 coldforest / clearpeak 两个展厅（clearpeak 走 Lab 青绿保色模式）。程序生成部分（宣纸底 / 纸纹 / 图标 / 分享图）不涉第三方版权。",
   "assets": [
     {
       "id": "entry",
@@ -464,6 +464,189 @@
       ]
     },
     {
+      "id": "coldforest",
+      "work": {
+        "title": "寒林平野图",
+        "titleEn": "Cold Forest on Level Plain",
+        "artist": "李成（传）",
+        "dynasty": "北宋",
+        "year": "11 世纪",
+        "museum": "台北故宫博物院"
+      },
+      "sources": [
+        {
+          "fileTitle": "File:寒林平野图轴.传宋.李成绘.绢本水墨.台北故宫博物院藏.jpg",
+          "pageUrl": "https://commons.wikimedia.org/wiki/File:%E5%AF%92%E6%9E%97%E5%B9%B3%E9%87%8E%E5%9B%BE%E8%BD%B4.%E4%BC%A0%E5%AE%8B.%E6%9D%8E%E6%88%90%E7%BB%98.%E7%BB%A2%E6%9C%AC%E6%B0%B4%E5%A2%A8.%E5%8F%B0%E5%8C%97%E6%95%85%E5%AE%AB%E5%8D%9A%E7%89%A9%E9%99%A2%E8%97%8F.jpg",
+          "fileUrl": "https://upload.wikimedia.org/wikipedia/commons/7/7a/%E5%AF%92%E6%9E%97%E5%B9%B3%E9%87%8E%E5%9B%BE%E8%BD%B4.%E4%BC%A0%E5%AE%8B.%E6%9D%8E%E6%88%90%E7%BB%98.%E7%BB%A2%E6%9C%AC%E6%B0%B4%E5%A2%A8.%E5%8F%B0%E5%8C%97%E6%95%85%E5%AE%AB%E5%8D%9A%E7%89%A9%E9%99%A2%E8%97%8F.jpg",
+          "width": 7207,
+          "height": 14154,
+          "mime": "image/jpeg",
+          "bytes": 37784431,
+          "license": "Public domain",
+          "licenseUrl": "",
+          "artistMeta": "After Li Cheng",
+          "dateMeta": "",
+          "credit": "https://www.shuge.org/meet/topic/119527/",
+          "cache": "coldforest.jpg",
+          "downloadWidth": null
+        }
+      ],
+      "license": "PD-Art / PD-old（公有领域）",
+      "processing": [
+        "裁去色卡/边框/装裱/题跋/藏印区域（裁切框见 derivatives[].crop 归一化坐标）",
+        "竖向扫描/册页接缝以邻近纹理克隆修补（水图）",
+        "低通光照场校正（去扫描拼缝亮度台阶与老照片光照不均）",
+        "暖纸白平衡 + 近单色双色调（纸白 #f2e8d8 / 深墨 #1c1813）",
+        "亮度中值去噪（保留墨线边缘）；轻度锐化；暗角 ≤12%",
+        "出图前做轻柔化（只削极高频纸纹）以达标体积，观感保持墨线清晰",
+        "不添加任何文字/水印"
+      ],
+      "derivatives": [
+        {
+          "kind": "wide",
+          "file": "assets/bg/coldforest-wide.webp",
+          "width": 1600,
+          "height": 900,
+          "bytes": 198620,
+          "quality": 86,
+          "budgetBytes": 204800,
+          "ok": true,
+          "crop": [
+            0.05,
+            0.44,
+            0.88,
+            0.67776
+          ],
+          "note": "裁去右上题名诗堂与四周藏印，取寒林枝干、平野与远山横段"
+        },
+        {
+          "kind": "tall",
+          "file": "assets/bg/coldforest-tall.webp",
+          "width": 900,
+          "height": 1440,
+          "bytes": 167728,
+          "quality": 89,
+          "budgetBytes": 176128,
+          "ok": true,
+          "crop": [
+            0.19,
+            0.118,
+            0.7999,
+            0.6149
+          ],
+          "note": "竖裁寒林主体（树冠至平野），避开题名/诗堂/藏印"
+        },
+        {
+          "kind": "thumb",
+          "file": "assets/bg/coldforest-thumb.webp",
+          "width": 640,
+          "height": 420,
+          "bytes": 57404,
+          "quality": 77,
+          "budgetBytes": 58368,
+          "ok": true,
+          "crop": [
+            0.0715625,
+            0.0,
+            0.9284375,
+            1.0
+          ],
+          "note": "由 wide 中裁 640:420 后缩到 640x420"
+        }
+      ]
+    },
+    {
+      "id": "clearpeak",
+      "work": {
+        "title": "千里江山图（局部）",
+        "titleEn": "A Thousand Li of Rivers and Mountains",
+        "artist": "王希孟",
+        "dynasty": "北宋",
+        "year": "1113（政和三年）",
+        "museum": "北京故宫博物院"
+      },
+      "sources": [
+        {
+          "fileTitle": "File:Wang Ximeng. A Thousand Li of Rivers and Mountains. (Complete, 51,3x1191,5 cm). 1113. Palace museum, Beijing.jpg",
+          "pageUrl": "https://commons.wikimedia.org/wiki/File:Wang_Ximeng._A_Thousand_Li_of_Rivers_and_Mountains._%28Complete%2C_51%2C3x1191%2C5_cm%29._1113._Palace_museum%2C_Beijing.jpg",
+          "fileUrl": "https://upload.wikimedia.org/wikipedia/commons/3/37/Wang_Ximeng._A_Thousand_Li_of_Rivers_and_Mountains._%28Complete%2C_51%2C3x1191%2C5_cm%29._1113._Palace_museum%2C_Beijing.jpg",
+          "width": 39974,
+          "height": 1600,
+          "mime": "image/jpeg",
+          "bytes": 14724731,
+          "license": "Public domain",
+          "licenseUrl": "",
+          "artistMeta": "Wang Xi",
+          "dateMeta": "1113date QS:P571,+1113-00-00T00:00:00Z/9",
+          "credit": "Guoxue.zynews.com",
+          "cache": "clearpeak.jpg",
+          "downloadWidth": null
+        }
+      ],
+      "license": "PD-Art / PD-old（公有领域）",
+      "processing": [
+        "裁去卷首/卷尾题跋与藏印区域（裁切框见 derivatives[].crop 归一化坐标）",
+        "低通光照场校正（去扫描拼缝亮度台阶与老照片光照不均）",
+        "暖纸白平衡 + Lab 青绿保色（L 走暖纸双色调，a/b 保留矿物色并去纸地底色，sat=0.70 控饱和）",
+        "亮度中值去噪（保留墨线边缘）；轻度锐化；暗角 ≤12%",
+        "出图前做轻柔化（只削极高频绢纹）以达标体积",
+        "不添加任何文字/水印"
+      ],
+      "derivatives": [
+        {
+          "kind": "wide",
+          "file": "assets/bg/clearpeak-wide.webp",
+          "width": 1600,
+          "height": 900,
+          "bytes": 202936,
+          "quality": 78,
+          "budgetBytes": 204800,
+          "ok": true,
+          "crop": [
+            0.252664,
+            0.0,
+            0.32381,
+            1.0
+          ],
+          "note": "取主峰与开阔江天段（x≈10100-12944），裁去卷首/卷尾题跋藏印"
+        },
+        {
+          "kind": "tall",
+          "file": "assets/bg/clearpeak-tall.webp",
+          "width": 900,
+          "height": 1440,
+          "bytes": 168854,
+          "quality": 80,
+          "budgetBytes": 176128,
+          "ok": true,
+          "crop": [
+            0.285186,
+            0.0,
+            0.310161,
+            1.0
+          ],
+          "note": "竖裁主峰、村落与水面，手机端满屏"
+        },
+        {
+          "kind": "thumb",
+          "file": "assets/bg/clearpeak-thumb.webp",
+          "width": 640,
+          "height": 420,
+          "bytes": 56914,
+          "quality": 85,
+          "budgetBytes": 58368,
+          "ok": true,
+          "crop": [
+            0.0715625,
+            0.0,
+            0.9284375,
+            1.0
+          ],
+          "note": "由 wide 中裁 640:420 后缩到 640x420"
+        }
+      ]
+    },
+    {
       "id": "scroll",
       "work": {
         "title": "收卷底 · 宣纸",
@@ -549,6 +732,92 @@
           "width": 192,
           "height": 192,
           "bytes": 35632
+        }
+      ]
+    },
+    {
+      "id": "og-image",
+      "work": {
+        "title": "分享图 og-image",
+        "artist": "程序合成（画面取自已收录的公有领域藏品）",
+        "generatedBy": "scripts/assets/fetch_and_compose.py"
+      },
+      "license": "程序生成：画面为已收录的 PD 藏品（富春山居图）+ 自有标题文字，无第三方权利",
+      "processing": [
+        "1200×630 宣纸底 + 富春山居图横带（下缘渐隐）+「墨馆」标题/副题 + 朱砂小印"
+      ],
+      "derivatives": [
+        {
+          "kind": "og",
+          "file": "assets/icons/og-image.webp",
+          "width": 1200,
+          "height": 630,
+          "bytes": 181396,
+          "quality": 95,
+          "budgetBytes": 225280,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "audio-gaoshan",
+      "work": {
+        "title": "高山流水（琴+溪）",
+        "titleEn": "Guqin & Stream",
+        "artist": "程序合成",
+        "generatedBy": "scripts/audio/build_audio.py"
+      },
+      "license": "程序合成，无第三方录音版权；古琴素材为自合成 BGM",
+      "processing": [
+        "自合成：古琴素材取自 workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav（2026-11-03 自合成，无第三方录音）",
+        "循环：搜索起始相位与交叉淡化长度（2-5s，等功率），使首尾 2s 能量差 ≤1dB",
+        "噪声层：FFT 带限白噪（溪流低频滚动 / 水花中频 / 细高频）+ 整周期慢调制 LFO + 偶发水泡；风为低中频带限噪声 + 极慢湍流调制",
+        "古琴+溪流混音后过 35Hz 高通；水声层过 45Hz 高通",
+        "loudnorm 两遍（I=-20 LUFS, TP=-3 dBTP, LRA=11）→ AAC 96kbps / 48kHz / 立体声，+faststart"
+      ],
+      "derivatives": [
+        {
+          "kind": "audio",
+          "file": "assets/audio/gaoshan-water.m4a",
+          "bytes": 1103353,
+          "bitrate": 98075,
+          "durationSec": 90.0,
+          "lufs": -19.9,
+          "truePeakDbfs": -5.3,
+          "loopSeamDb": 0.56,
+          "budgetBytes": 1638400,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "audio-stream",
+      "work": {
+        "title": "溪山（水+风）",
+        "titleEn": "Stream & Wind",
+        "artist": "程序合成",
+        "generatedBy": "scripts/audio/build_audio.py"
+      },
+      "license": "程序合成，无第三方录音版权",
+      "processing": [
+        "自合成：古琴素材取自 workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav（2026-11-03 自合成，无第三方录音）",
+        "循环：搜索起始相位与交叉淡化长度（2-5s，等功率），使首尾 2s 能量差 ≤1dB",
+        "噪声层：FFT 带限白噪（溪流低频滚动 / 水花中频 / 细高频）+ 整周期慢调制 LFO + 偶发水泡；风为低中频带限噪声 + 极慢湍流调制",
+        "古琴+溪流混音后过 35Hz 高通；水声层过 45Hz 高通",
+        "loudnorm 两遍（I=-20 LUFS, TP=-3 dBTP, LRA=11）→ AAC 96kbps / 48kHz / 立体声，+faststart"
+      ],
+      "derivatives": [
+        {
+          "kind": "audio",
+          "file": "assets/audio/stream.m4a",
+          "bytes": 1101190,
+          "bitrate": 97883,
+          "durationSec": 90.0,
+          "lufs": -20.0,
+          "truePeakDbfs": -7.6,
+          "loopSeamDb": 0.73,
+          "budgetBytes": 1228800,
+          "ok": true
         }
       ]
     }

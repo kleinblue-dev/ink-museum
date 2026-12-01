@@ -8,3 +8,5 @@ _qa-artifacts/
 *.log
 .DS_Store
 scripts/_probe-*.mjs
+.env
+deploy/.env

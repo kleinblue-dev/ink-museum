@@ -1,19 +1,24 @@
 ﻿# scripts/assets · 墨馆视觉资产构建
 
-本目录负责 SPEC §7 的「背景资产」：把 Wikimedia Commons 上的公有领域宋元水墨名作，
-统一处理成暖纸白平衡、近单色、可压字的博物馆调性 WebP；另程序生成宣纸底、纸纹、朱砂印章图标。
+本目录负责 V2_SPEC §7 的「背景资产」：把 Wikimedia Commons 上的公有领域宋元水墨名作，
+统一处理成暖纸白平衡、可压字的博物馆调性 WebP（v1.1 为近单色；v2.0 的 clearpeak 走「Lab 青绿保色」模式）；
+另程序生成宣纸底、纸纹、朱砂印章图标、分享图 og-image。
 
 产物（全部由本目录脚本生成，勿手改）：
 
 ```
-assets/bg/{entry,spring,water,bamboo,pavilion}-wide.webp    1600×900  ≤200KB（SPEC 上限 220KB）
-assets/bg/{entry,spring,water,bamboo,pavilion}-tall.webp     900×1440 ≤172KB（SPEC 上限 180KB）
-assets/bg/{entry,spring,water,bamboo,pavilion}-thumb.webp    640×420  ≤57KB（SPEC 上限 60KB）
-assets/bg/scroll-wide.webp / scroll-tall.webp                程序生成宣纸底
-assets/paper-tile.webp                                       512×512 可平铺纸纹 ≤40KB
-assets/icons/icon-192.png / icon-512.png                     朱砂印章「墨」
-assets/CREDITS.json                                          机器可读出处分与产物清单
-CREDITS.md                                                   人读版出处（项目根）
+assets/bg/{entry,spring,water,bamboo,pavilion}-wide.webp     1600×900  ≤200KB（SPEC 上限 220KB）
+assets/bg/{entry,spring,water,bamboo,pavilion}-tall.webp      900×1440 ≤172KB（SPEC 上限 180KB）
+assets/bg/{entry,spring,water,bamboo,pavilion}-thumb.webp     640×420  ≤57KB（SPEC 上限 60KB）
+assets/bg/{coldforest,clearpeak}-wide.webp                    1600×900  ≤220KB（v2.0 新增展厅）
+assets/bg/{coldforest,clearpeak}-tall.webp                    900×1440 ≤180KB
+assets/bg/{coldforest,clearpeak}-thumb.webp                   640×420  ≤60KB
+assets/bg/scroll-wide.webp / scroll-tall.webp                 程序生成宣纸底
+assets/paper-tile.webp                                        512×512 可平铺纸纹 ≤40KB
+assets/icons/icon-192.png / icon-512.png                      朱砂印章「墨」
+assets/icons/og-image.webp                                    1200×630 分享图（馆名 + 一句 + 富春横带）
+assets/CREDITS.json                                           机器可读出处分与产物清单
+CREDITS.md                                                    人读版出处（项目根）
 ```
 
 ## 依赖与环境
@@ -38,8 +43,9 @@ E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py
 # 全量重建（幂等）
 E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py
 
-# 只重建某几组：entry,spring,water,bamboo,pavilion,scroll,tile,icons
+# 只重建某几组：entry,spring,water,bamboo,pavilion,coldforest,clearpeak,scroll,tile,icons,og-image
 E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py --only bamboo,pavilion
+E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py --only coldforest,clearpeak,og-image
 
 # 忽略缓存重新下载源图（换画时用）
 E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py --only spring --force-download
@@ -81,11 +87,30 @@ E:\AI\Python311\python.exe scripts\assets\fetch_and_compose.py --only water --pr
 6. 轻度锐化保墨线；径向暗角 ≤12%；末道柔化（仅体积需要时）。
 7. 二分质量编码 WebP（method=6）。
 
+## v2.0 新增两展厅
+
+- `coldforest`：李成（传）《寒林平野图》（台北故宫，绢本水墨）。
+  源图来自 Commons 的 37.8MB 原扫描，脚本用 `iiurlwidth: 2400` 取缩略图（约 8.8MB）再处理；
+  wide 取「寒林枝干 + 平野远山」横段，tall 竖裁寒林主体；裁掉右上题名诗堂与四周藏印。
+- `clearpeak`：王希孟《千里江山图》局部（北京故宫，青绿山水）。
+  源图为完整长卷（39974×1600），wide 取主峰与开阔江天段（x≈10100-12944），
+  tall 竖裁主峰/村落/水面（x≈11400-12400）；裁掉卷首卷尾题跋藏印。
+  调色用 **青绿保色模式**（`tone.color: true` + `sat`）：L 走暖纸双色调，a/b 保留矿物青绿并去掉纸/绢地底色，
+  `sat=0.70` 控饱和；其它水墨场景仍走近单色。
+
+## 青绿保色模式（tonemap_color）
+
+- `tone` 里加 `"color": True` 即启用；可调 `sat`（0.4 淡 / 0.7 默认 / 1.0 鲜）、`white_pct/black_pct/contrast/sharpen`。
+- 原理：sRGB→线性→Lab；L 用纸白 `#f2e8d8` / 深墨 `#1c1813` 双色调，a/b 取原画颜料色（减掉亮部纸地中值），
+  按「离纸程度」`(1-t)^0.55` 加权，最后回 sRGB 并加 ≤12% 暗角。适合青绿/设色作品；水墨作品不要用。
+
 ## 程序生成部分
 
 - `scroll-wide/tall.webp`：FFT 低通噪声云斑 + 纸纤维线 + 轻暗角，无字无图案，供收卷页叠墨迹。
 - `assets/paper-tile.webp`：512×512 周期噪声 + 环绕绘制纤维，可无缝平铺。
 - `assets/icons/icon-{192,512}.png`：纸底 + 朱砂方章（随机磨损）+ 阴文「墨」（系统楷体渲染为位图）+ 轻微旋转。
+- `assets/icons/og-image.webp`：1200×630 分享图 = 宣纸底 + 富春山居图横带（下缘渐隐）+「墨馆」+ 副题 + 朱砂小印。
+  依赖 `assets/bg/entry-wide.webp`，需先跑 `--only entry`（全量运行会自动先出 entry）。
 
 ## 排错
 

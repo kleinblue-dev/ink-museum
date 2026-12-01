@@ -603,6 +603,8 @@ export async function spawnQaServer({ baseURL, entryRel, env = {}, serverLogPath
   if (!entryRel) throw new InfraError('spawnQaServer 需要 entryRel');
   const entry = path.join(PROJECT_ROOT, entryRel);
   if (!existsSync(entry)) throw new InfraError('QA 服务入口不存在：' + entryRel);
+  const occupied = await httpProbe(normalizedBase + '/', 700);
+  if (occupied.ok) throw new InfraError('端口已被外部服务占用（' + normalizedBase + '），QA 不静默复用外部进程；请换端口或先关闭占用进程');
 
   let logStream = null;
   if (serverLogPath) {

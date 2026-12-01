@@ -1,0 +1,59 @@
+# 墨馆 v2 · docker compose（单实例后端）
+# 使用：
+#   cp .env.example .env    # 首次；至少填 ADMIN_TOKEN / CLIENT_HASH_PEPPER
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker-compose.yml logs -f
+#   docker compose -f deploy/docker-compose.yml down
+#
+# 注意：compose 文件在 deploy/ 下，build.context 指向仓库根（..）。
+# 数据持久化在命名卷 ink-museum-data（对应容器内 /data），删容器不丢数据。
+name: ink-museum
+
+services:
+  mozhu:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ink-museum:2.0.0
+    container_name: mozhu
+    restart: unless-stopped
+    env_file:
+      # .env 可选：不存在时用 container 内默认值（生产请务必提供）
+      - path: ../.env
+        required: false
+    environment:
+      # 容器内固定值（覆盖 .env 中的本机路径写法）
+      HOST: 0.0.0.0
+      PORT: "8790"
+      DATA_DIR: /data
+      PUBLIC_DIR: /app
+      # 仅当 nginx 作为同 compose/宿主反代时打开；直连容器时保持 0
+      # TRUST_PROXY: "1"
+    ports:
+      # 默认只绑定回环，由 nginx 反代对外；纯内网/反代在别处可改为 "8790:8790"
+      - "127.0.0.1:${MOZHU_PORT:-8790}:8790"
+    volumes:
+      - ink-museum-data:/data
+      # 备选：若希望用宿主机脚本（scripts/backup.mjs）直接在线备份，改成绑定挂载（二选一）：
+      # - ../data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+(process.env.PORT||8790)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ink-museum-data:
+    name: ink-museum-data

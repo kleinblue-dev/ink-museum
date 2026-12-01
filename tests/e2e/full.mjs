@@ -20,8 +20,8 @@ import {
   spawnQaServer,
 } from './harness.mjs';
 
-const SERVER_BASE = 'http://127.0.0.1:8793';
-const STATIC_BASE = 'http://127.0.0.1:8794';
+export const SERVER_BASE = 'http://127.0.0.1:8793';
+export const STATIC_BASE = 'http://127.0.0.1:8794';
 const SERVER_PORT = 8793;
 const STATIC_PORT = 8794;
 const SETTLE = 250;
@@ -44,23 +44,23 @@ const BTN = Object.freeze({
   stamp: '墨块',
 });
 
-function summaryOf(items, pick, limit = 5) {
+export function summaryOf(items, pick, limit = 5) {
   if (!Array.isArray(items) || items.length === 0) return '';
   const shown = items.slice(0, limit).map(pick).join(' | ');
   return items.length > limit ? shown + ' ...（共 ' + items.length + ' 条）' : shown;
 }
-function addCheck(state, id, description, pass, detail) {
+export function addCheck(state, id, description, pass, detail) {
   const entry = { id, description, status: pass ? 'pass' : 'fail', detail: detail || '' };
   state.checks.push(entry);
   if (!pass) state.result.failures.push({ id, description, detail: detail || '' });
   return entry;
 }
 
-function note(state, text) {
+export function note(state, text) {
   state.result.warnings.push(text);
 }
 
-async function shot(state, page, name, fullPage = false) {
+export async function shot(state, page, name, fullPage = false) {
   const file = path.join(state.outDir, name + '.png');
   try {
     await page.screenshot({ path: file, fullPage });
@@ -70,7 +70,7 @@ async function shot(state, page, name, fullPage = false) {
   }
 }
 
-async function openTracked(state, label, baseURL, contextOptions = {}) {
+export async function openTracked(state, label, baseURL, contextOptions = {}) {
   const context = await state.browser.newContext({
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
@@ -85,19 +85,19 @@ async function openTracked(state, label, baseURL, contextOptions = {}) {
   return entry;
 }
 
-async function closeTracked(entry) {
+export async function closeTracked(entry) {
   try { await entry.context.close(); } catch { /* ignore */ }
 }
 
 // ---------- 页面动作 ----------
 
-async function waitStep(page, step, timeout = 15000) {
+export async function waitStep(page, step, timeout = 15000) {
   await page.waitForSelector('body[data-step="' + step + '"]', { timeout });
   // 等水墨过渡完成（旧屏 is-leaving 移除）后再断言/截图，避免读到两屏共存的过渡态
   await page.waitForFunction(() => document.querySelectorAll('#stage .screen').length <= 1, null, { timeout: 5000 }).catch(() => {});
   await sleep(120);
 }
-async function clickButton(page, name, options = {}) {
+export async function clickButton(page, name, options = {}) {
   const { exact = true, timeout = 10000 } = options;
   const loc = page.getByRole('button', { name, exact }).first();
   await loc.waitFor({ state: 'visible', timeout });
@@ -105,19 +105,19 @@ async function clickButton(page, name, options = {}) {
   return loc;
 }
 
-async function readSession(page) {
+export async function readSession(page) {
   return page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('ink-museum.session.v1') || 'null'); } catch (err) { return null; }
   });
 }
 
-async function readLocalGallery(page) {
+export async function readLocalGallery(page) {
   return page.evaluate(() => {
     try { return JSON.parse(localStorage.getItem('ink-museum.gallery.v1') || '[]'); } catch (err) { return []; }
   });
 }
 
-async function activeDescriptor(page) {
+export async function activeDescriptor(page) {
   return page.evaluate(() => {
     const a = document.activeElement;
     if (!a || a === document.body) return { tag: 'BODY' };
@@ -131,7 +131,7 @@ async function activeDescriptor(page) {
   });
 }
 
-async function tabTo(page, matcher, maxTabs = 80) {
+export async function tabTo(page, matcher, maxTabs = 80) {
   for (let i = 0; i < maxTabs; i += 1) {
     const d = await activeDescriptor(page);
     if (matcher(d)) return d;
@@ -141,12 +141,12 @@ async function tabTo(page, matcher, maxTabs = 80) {
   throw new Error('tabTo 未找到目标（' + maxTabs + ' 次 Tab）');
 }
 
-async function pressEnter(page) {
+export async function pressEnter(page) {
   await page.keyboard.press('Enter');
   await sleep(120);
 }
 
-async function touchScale(page, phase, key) {
+export async function touchScale(page, phase, key) {
   const input = page.locator('input#' + phase + '-' + key).first();
   await input.waitFor({ state: 'visible', timeout: 8000 });
   await input.click();
@@ -155,7 +155,7 @@ async function touchScale(page, phase, key) {
   return Number(await input.inputValue());
 }
 
-async function drawStroke(page, from, to, steps = 14) {
+export async function drawStroke(page, from, to, steps = 14) {
   const canvas = page.locator('canvas.ink-canvas').first();
   const box = await canvas.boundingBox();
   if (!box) throw new Error('ink 画布不可见');
@@ -173,14 +173,14 @@ async function drawStroke(page, from, to, steps = 14) {
   await sleep(SETTLE);
 }
 
-async function clickCanvas(page, xRatio, yRatio) {
+export async function clickCanvas(page, xRatio, yRatio) {
   const box = await page.locator('canvas.ink-canvas').first().boundingBox();
   if (!box) throw new Error('ink 画布不可见');
   await page.mouse.click(box.x + box.width * xRatio, box.y + box.height * yRatio);
   await sleep(SETTLE);
 }
 
-async function canvasSignature(page) {
+export async function canvasSignature(page) {
   return page.evaluate(() => {
     const c = document.querySelector('canvas.ink-canvas');
     if (!c) return { ok: false, len: 0 };
@@ -193,11 +193,11 @@ async function canvasSignature(page) {
   });
 }
 
-async function currentStep(page) {
+export async function currentStep(page) {
   return page.evaluate(() => (document.body && document.body.dataset ? document.body.dataset.step : null));
 }
 
-async function visibleButtons(page) {
+export async function visibleButtons(page) {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll('button'))
       .filter((b) => b.offsetParent !== null)
@@ -209,7 +209,7 @@ async function visibleButtons(page) {
   );
 }
 
-async function rangeInfo(page) {
+export async function rangeInfo(page) {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll('input[type="range"]'))
       .filter((i) => i.offsetParent !== null)
@@ -273,14 +273,14 @@ function finalizeResult(state) {
 
 // ---------- 旅程原子动作 ----------
 
-async function bootApp(entry, baseURL, query) {
+export async function bootApp(entry, baseURL, query) {
   const url = new URL(query || '/?fresh=1', baseURL).href;
   const resp = await entry.page.goto(url, { waitUntil: 'load', timeout: 30000 });
   await waitStep(entry.page, 'enter');
   return resp ? resp.status() : null;
 }
 
-async function fetchJsonSafe(url) {
+export async function fetchJsonSafe(url) {
   try {
     const res = await fetch(url);
     const text = await res.text();
@@ -290,7 +290,7 @@ async function fetchJsonSafe(url) {
   }
 }
 
-async function fetchWithStatus(url) {
+export async function fetchWithStatus(url) {
   try {
     const res = await fetch(url);
     return { ok: res.ok, status: res.status, contentType: res.headers.get('content-type') || '' };
@@ -299,7 +299,7 @@ async function fetchWithStatus(url) {
   }
 }
 
-async function touchDragCanvas(entry, page) {
+export async function touchDragCanvas(entry, page) {
   const box = await page.locator('canvas.ink-canvas').first().boundingBox();
   if (!box) return;
   const cdp = await entry.context.newCDPSession(page);
@@ -319,7 +319,7 @@ async function touchDragCanvas(entry, page) {
   await sleep(250);
 }
 
-async function checkTray(state, page, label, options = {}) {
+export async function checkTray(state, page, label, options = {}) {
   const { overflowWidths = [], viewport = null } = options;
   const stampTool = page.getByRole('button', { name: BTN.stamp, exact: true }).first();
   await stampTool.click();
@@ -422,7 +422,7 @@ async function checkInk(state, page, label) {
   await drawStroke(page, [0.3, 0.45], [0.68, 0.52]);
   await shot(state, page, label + '-06-ink');
 }
-async function checkReveal(state, page, label) {
+export async function checkReveal(state, page, label) {
   let preview = { ok: false };
   try {
     await page.waitForFunction(() => {
@@ -444,7 +444,7 @@ async function checkReveal(state, page, label) {
   addCheck(state, 'e2e.reveal.lock.' + label, label + ' reveal 后锁定（无返回、step=reveal）', backCount === 0 && Boolean(session && session.step === 'reveal'), 'backButtons=' + backCount + ' step=' + (session && session.step));
 }
 
-async function clickSave(state, page, label, mode) {
+export async function clickSave(state, page, label, mode) {
   if (mode === 'server') {
     const postPromise = page.waitForResponse((r) => r.url().includes('/api/scrolls') && r.request().method() === 'POST', { timeout: 25000 }).catch(() => null);
     await clickButton(page, BTN.save);
@@ -472,7 +472,7 @@ async function clickSave(state, page, label, mode) {
   }
 }
 
-async function checkGalleryOverlay(state, page, label, options = {}) {
+export async function checkGalleryOverlay(state, page, label, options = {}) {
   await clickButton(page, BTN.gallery);
   await page.waitForSelector('#layers .overlay[role="dialog"]', { timeout: 10000 });
   await page.waitForSelector('.gallery-card', { timeout: 12000 }).catch(() => {});
@@ -493,7 +493,7 @@ async function checkGalleryOverlay(state, page, label, options = {}) {
   addCheck(state, 'e2e.gallery.close.' + label, label + ' 馆藏浮层可关闭（Esc）', overlayLeft === 0, 'overlayLeft=' + overlayLeft);
 }
 
-async function checkAboutOverlay(state, page, label) {
+export async function checkAboutOverlay(state, page, label) {
   await clickButton(page, BTN.about);
   await page.waitForSelector('#layers .overlay[role="dialog"]', { timeout: 10000 });
   const info = await page.evaluate(() => {
@@ -514,7 +514,7 @@ async function checkAboutOverlay(state, page, label) {
   addCheck(state, 'e2e.about.close.' + label, label + ' 关于浮层可关闭', overlayLeft === 0, 'overlayLeft=' + overlayLeft);
 }
 
-async function checkResume(state, page, label) {
+export async function checkResume(state, page, label) {
   await page.reload({ waitUntil: 'load', timeout: 30000 });
   await waitStep(page, 'scene', 25000);
   let toastText = '';
@@ -535,7 +535,7 @@ async function checkResume(state, page, label) {
   addCheck(state, 'e2e.resume.preStep.' + label, label + ' 刷新恢复到 pre（会话有效）', Boolean(sessionPre && sessionPre.step === 'pre'), 'step=' + (sessionPre && sessionPre.step));
 }
 
-async function checkFresh(state, page, label, options = {}) {
+export async function checkFresh(state, page, label, options = {}) {
   const before = await readSession(page);
   const galleryBeforeCount = (await readLocalGallery(page)).length;
   const freshBase = options.baseURL || SERVER_BASE;
@@ -549,7 +549,7 @@ async function checkFresh(state, page, label, options = {}) {
   }
 }
 
-async function overflowProbe(state, page, label, step, widths, originalViewport) {
+export async function overflowProbe(state, page, label, step, widths, originalViewport) {
   for (const width of widths) {
     const height = width >= 700 ? 900 : 844;
     await page.setViewportSize({ width, height });
@@ -569,7 +569,7 @@ async function overflowProbe(state, page, label, step, widths, originalViewport)
 
 // ---------- 完整七步旅程 ----------
 
-async function runFullJourney(state, options) {
+export async function runFullJourney(state, options) {
   const {
     label,
     baseURL,
@@ -697,7 +697,7 @@ async function runFullJourney(state, options) {
 }
 // ---------- 静态阶段 ----------
 
-async function runSpawn(state, label, filename, args, options = {}) {
+export async function runSpawn(state, label, filename, args, options = {}) {
   const { timeout = 300000, shell = false, command = null } = options;
   const res = spawnSync(command || process.execPath, command ? [] : [filename].concat(args || []), {
     cwd: PROJECT_ROOT,
@@ -776,7 +776,7 @@ async function phaseBuildStandalone(state) {
   addCheck(state, 'standalone.build', '§8 门 8：build-standalone 构建成功', res.status === 0 && size > 100000, 'exit=' + res.status + ' bytes=' + size + ' modules=' + state.standalone.moduleCount + ' inline=' + state.standalone.inlineCount + ' masks=' + state.standalone.maskCount);
 }
 
-async function treeStats(dir) {
+export async function treeStats(dir) {
   let bytes = 0;
   let files = 0;
   const stack = [dir];
@@ -958,7 +958,7 @@ async function phaseKeyboard(state) {
   addCheck(state, 'a11y.keyboardFlow', '§8 门 6：纯键盘完成 enter→reveal（非绘画流程）', ok, err);
 }
 
-function parseDurations(text) {
+export function parseDurations(text) {
   return String(text || '')
     .split(',')
     .map((s) => s.trim())

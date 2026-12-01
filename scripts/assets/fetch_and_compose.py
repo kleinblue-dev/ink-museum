@@ -3,7 +3,9 @@
 墨馆 · 视觉资产构建脚本（幂等 / 可复现）
 
 把 Wikimedia Commons 公有领域宋元水墨名作，处理成统一的博物馆调性 WebP 背景；
-另程序生成「收卷」宣纸底、可平铺纸纹、朱砂印章图标。
+另程序生成「收卷」宣纸底、可平铺纸纹、朱砂印章图标、分享图 og-image。
+v2.0 新增：coldforest（李成《寒林平野图》）与 clearpeak（王希孟《千里江山图》局部，
+青绿保留但控制饱和度）；--only 追加 coldforest,clearpeak,og-image。
 
 用法（在项目根 ink-museum/ 下）：
     set HTTPS_PROXY=http://127.0.0.1:7897   # 构建期下载走代理（首次）
@@ -46,7 +48,7 @@ WIDE = (1600, 900)
 TALL = (900, 1440)
 THUMB = (640, 420)
 BUDGET = {"wide": 200 * 1024, "tall": 172 * 1024, "thumb": 57 * 1024,
-          "tile": 40 * 1024, "scroll": 200 * 1024}
+          "tile": 40 * 1024, "scroll": 200 * 1024, "og": 220 * 1024}
 
 # ---------------------------------------------------------------- 作品配置
 # box 一律为「源图归一化坐标」(l, t, r, b)，换图/换裁切只改这里。
@@ -141,6 +143,48 @@ ARTWORKS = [
                  "note": "竖裁疏林与空亭，亭在右下，上部留白", "finish_blur": 0.5},
         "tone": {"white_pct": 98.0, "black_pct": 0.2, "contrast": 1.16, "sharpen": 0.55},
     },
+    {
+        "id": "coldforest",
+        "work": {
+            "title": "寒林平野图", "titleEn": "Cold Forest on Level Plain",
+            "artist": "李成（传）", "dynasty": "北宋", "year": "11 世纪",
+            "museum": "台北故宫博物院",
+        },
+        "sources": [
+            {"cache": "coldforest.jpg",
+             "commons": "寒林平野图轴.传宋.李成绘.绢本水墨.台北故宫博物院藏.jpg",
+             "width": None, "iiurlwidth": 2400},
+        ],
+        "wide": {"cache": "coldforest.jpg", "box": (0.05, 0.44, 0.88, 0.67776),
+                 "note": "裁去右上题名诗堂与四周藏印，取寒林枝干、平野与远山横段",
+                 "finish_blur": 1.05, "finish_sharp": 16,
+                 "tone": {"sharpen": 0.30, "contrast": 1.08}},
+        "tall": {"cache": "coldforest.jpg", "box": (0.19, 0.118, 0.7999, 0.6149),
+                 "note": "竖裁寒林主体（树冠至平野），避开题名/诗堂/藏印",
+                 "finish_blur": 1.30, "finish_sharp": 10,
+                 "tone": {"sharpen": 0.28, "contrast": 1.06}},
+        "tone": {"white_pct": 78.0, "black_pct": 0.3, "contrast": 1.10, "sharpen": 0.45},
+    },
+    {
+        "id": "clearpeak",
+        "work": {
+            "title": "千里江山图（局部）", "titleEn": "A Thousand Li of Rivers and Mountains",
+            "artist": "王希孟", "dynasty": "北宋", "year": "1113（政和三年）",
+            "museum": "北京故宫博物院",
+        },
+        "sources": [
+            {"cache": "clearpeak.jpg",
+             "commons": "Wang Ximeng. A Thousand Li of Rivers and Mountains. (Complete, 51,3x1191,5 cm). 1113. Palace museum, Beijing.jpg",
+             "width": None, "expect": (39974, 1600)},
+        ],
+        "wide": {"cache": "clearpeak.jpg", "box": (0.252664, 0.0, 0.323810, 1.0),
+                 "note": "取主峰与开阔江天段（x≈10100-12944），裁去卷首/卷尾题跋藏印",
+                 "finish_blur": 0.45},
+        "tall": {"cache": "clearpeak.jpg", "box": (0.285186, 0.0, 0.310161, 1.0),
+                 "note": "竖裁主峰、村落与水面，手机端满屏", "finish_blur": 0.45},
+        "tone": {"color": True, "white_pct": 97.0, "black_pct": 0.3, "contrast": 1.06,
+                 "sharpen": 0.42, "sat": 0.7},
+    },
 ]
 
 # ---------------------------------------------------------------- 图像工具
@@ -198,6 +242,79 @@ def tonemap(im, white_pct=99.0, black_pct=0.3, contrast=1.08, sharpen=0.4,
     return lin_to_srgb(np.clip(out * vig[..., None], 0, 1))
 
 
+# ------------------------------------------------ 青绿模式（Lab 保色）
+_LAB_M = np.array([[0.4124564, 0.3575761, 0.1804375],
+                   [0.2126729, 0.7151522, 0.0721750],
+                   [0.0193339, 0.1191920, 0.9503041]], dtype=np.float32)
+_LAB_MI = np.linalg.inv(_LAB_M).astype(np.float32)
+_LAB_WHITE = np.array([0.95047, 1.0, 1.08883], dtype=np.float32)
+
+
+def lin_to_lab(lin):
+    xyz = lin @ _LAB_M.T
+    v = xyz / _LAB_WHITE
+    f = np.where(v > 0.008856, np.cbrt(np.maximum(v, 1e-9)), 7.787 * v + 16 / 116)
+    return (116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]),
+            200 * (f[..., 1] - f[..., 2]))
+
+
+def lab_to_lin(L, a, b):
+    fy = (L + 16) / 116
+    fx = fy + a / 500
+    fz = fy - b / 200
+
+    def finv(t):
+        return np.where(t ** 3 > 0.008856, t ** 3, (t - 16 / 116) / 7.787)
+
+    xyz = np.stack([finv(fx), finv(fy), finv(fz)], axis=-1) * _LAB_WHITE
+    return xyz @ _LAB_MI.T
+
+
+def tonemap_color(im, white_pct=97.0, black_pct=0.3, contrast=1.06, sharpen=0.42,
+                  sat=0.7, paper=PAPER, ink=INK, flatten=True, denoise=True,
+                  flatten_scale=10, flatten_lo=0.8, flatten_hi=1.3):
+    """青绿模式：L 用暖纸双色调，a/b 保留原画颜料色（去掉纸/绢地底色），按 sat 控饱和。
+    仅用于 clearpeak（千里江山图）；其它水墨场景仍走近单色 tonemap。"""
+    arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+    lin = srgb_to_lin(arr)
+    lum = 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
+    if denoise:
+        l8 = np.clip(lin_to_srgb(lum) * 255, 0, 255).astype(np.uint8)
+        mi = Image.fromarray(l8).filter(ImageFilter.MedianFilter(3))
+        lnew = srgb_to_lin(np.asarray(mi, dtype=np.float32) / 255.0)
+        lin = lin * (lnew / np.maximum(lum, 1e-4))[..., None]
+        lum = 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
+    if flatten:
+        lum = flatten_lowfreq(lum, scale=flatten_scale, lo=flatten_lo, hi=flatten_hi)
+    if sharpen > 0:
+        l8 = np.clip(lin_to_srgb(lum) * 255, 0, 255).astype(np.uint8)
+        li = Image.fromarray(l8).filter(
+            ImageFilter.UnsharpMask(radius=1.2, percent=int(sharpen * 100), threshold=2))
+        lum = srgb_to_lin(np.asarray(li, dtype=np.float32) / 255.0)
+    b = float(np.percentile(lum, black_pct))
+    w = float(np.percentile(lum, white_pct))
+    t = np.clip((lum - b) / max(w - b, 1e-6), 0.0, 1.0)
+    t = np.clip((t - 0.5) * contrast + 0.5, 0.0, 1.0) ** 1.02
+    p = srgb_to_lin(np.asarray(paper, dtype=np.float32))
+    k = srgb_to_lin(np.asarray(ink, dtype=np.float32))
+    base_lin = k[None, None, :] + (p - k)[None, None, :] * t[..., None]
+    Lb, _, _ = lin_to_lab(base_lin)
+    _, a0, b0 = lin_to_lab(lin)
+    bright = lum > np.percentile(lum, 85)
+    ag, bg_ = float(np.median(a0[bright])), float(np.median(b0[bright]))
+    _, ap, bp = lin_to_lab(p[None, None, :])
+    ap, bp = float(ap[0, 0]), float(bp[0, 0])
+    wgt = np.clip(1.0 - t, 0.0, 1.0) ** 0.55
+    a_new = ap * (1 - wgt) + ((a0 - ag) * sat) * wgt
+    b_new = bp * (1 - wgt) + ((b0 - bg_) * sat) * wgt
+    out = lab_to_lin(Lb, a_new, b_new)
+    h, wd = out.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:wd].astype(np.float32)
+    r2 = ((xx - wd / 2) / (wd / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2
+    vig = 1.0 - 0.12 * np.clip(r2 / 2.0, 0, 1) ** 1.4
+    return lin_to_srgb(np.clip(out * vig[..., None], 0, 1))
+
+
 def crop_norm(im, box):
     w, h = im.size
     l, t, r, b = box
@@ -227,15 +344,20 @@ def heal_vertical_seams(im, seams, shift=42, half=14):
     return Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8))
 
 
-def render_tone_crop(im, box, tone, size, finish_blur=0.0):
+def render_tone_crop(im, box, tone, size, finish_blur=0.0, finish_sharp=35):
     crop = crop_norm(im, box)
-    arr = tonemap(crop, **tone)
+    tone = dict(tone)
+    if tone.pop("color", False):
+        arr = tonemap_color(crop, **tone)
+    else:
+        arr = tonemap(crop, **tone)
     img = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8))
     img = img.resize(size, Image.LANCZOS)
     if finish_blur > 0:
         # 末道柔化：只削极高频纸纹，换取更干净的压缩；随后轻微回锐保墨线
         img = img.filter(ImageFilter.GaussianBlur(finish_blur))
-        img = img.filter(ImageFilter.UnsharpMask(radius=1.0, percent=35, threshold=2))
+        if finish_sharp > 0:
+            img = img.filter(ImageFilter.UnsharpMask(radius=1.0, percent=finish_sharp, threshold=2))
     return img
 
 
@@ -262,8 +384,11 @@ def save_webp_budget(img, path, max_bytes, qmin=55, qmax=95):
         best_q = qmin
         best_data = encode_webp(img, qmin)
         print(f"  !! {os.path.basename(path)} 无法压到预算内: {len(best_data)/1024:.0f}KB")
-    with open(path, "wb") as f:
+    # 先写 .tmp 再原子替换：避免重跑窗口内出现 0 字节/半截 WebP 被门禁撞见
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
         f.write(best_data)
+    os.replace(tmp, path)
     return best_q, len(best_data)
 
 
@@ -344,7 +469,7 @@ def commons_meta(title):
             "pageUrl": "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(title.replace(" ", "_"))}
 
 
-def download(cache_name, commons_title, width, force=False, expect=None):
+def download(cache_name, commons_title, width, force=False, expect=None, iiurlwidth=None):
     path = os.path.join(RAW, cache_name)
     if os.path.exists(path) and os.path.getsize(path) > 1024 and not force:
         try:
@@ -361,6 +486,14 @@ def download(cache_name, commons_title, width, force=False, expect=None):
     url = FILEPATH + urllib.parse.quote(commons_title, safe="")
     if width:
         url += f"?width={width}"
+    if iiurlwidth:
+        data = _api({"action": "query", "titles": "File:" + commons_title,
+                     "prop": "imageinfo", "iiprop": "url|size", "iiurlwidth": iiurlwidth})
+        for page in data.get("query", {}).get("pages", {}).values():
+            ii = page.get("imageinfo", [{}])[0]
+            if ii.get("thumburl"):
+                url = ii["thumburl"]
+                print(f"  · 使用缩略图 {ii.get('thumbwidth')}x{ii.get('thumbheight')}")
     last = None
     for i in range(4):
         try:
@@ -569,12 +702,60 @@ def build_icons():
     return results
 
 
+# ---------------------------------------------------------------- 分享图 og-image
+def build_og_image():
+    """1200×630 分享图：宣纸底 + 富春山居图横带（下缘渐隐）+「墨馆」标题 + 朱砂印。"""
+    W, H = 1200, 630
+    arr = paper_base(W, H, seed=777)
+    img = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8))
+    img = draw_fibers(img, seed=778, count=520, strength=0.5)
+    base = np.asarray(img, dtype=np.float32) / 255.0
+
+    hero_path = os.path.join(BG, "entry-wide.webp")
+    if not os.path.exists(hero_path):
+        raise RuntimeError("og-image 需要 assets/bg/entry-wide.webp；请先跑 --only entry")
+    hero = Image.open(hero_path).convert("RGB")
+    band_h = 400
+    src_w, src_h = hero.size
+    crop_h = int(round(src_w * band_h / W))
+    top = int((src_h - crop_h) / 2) + 10
+    band = hero.crop((0, top, src_w, top + crop_h)).resize((W, band_h), Image.LANCZOS)
+    barr = np.asarray(band, dtype=np.float32) / 255.0
+    fade = 120
+    alpha = np.ones((band_h, 1, 1), dtype=np.float32)
+    alpha[band_h - fade:] = np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None, None]
+    base[:band_h] = barr * alpha + base[:band_h] * (1 - alpha)
+    img = Image.fromarray((np.clip(base, 0, 1) * 255 + 0.5).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+
+    ink = (28, 24, 19)
+    sub = (78, 68, 55)
+    faint = (128, 113, 94)
+    d.rectangle([96, 448, 100, 584], fill=VERMILION)          # 朱砂竖线
+    d.text((124, 396), "宋 元 水 墨 · 数 字 小 馆", font=_font(21), fill=faint)
+    d.text((120, 428), "墨馆", font=_font(104), fill=ink)
+    d.text((126, 556), "一馆山水，一卷自己。", font=_font(30), fill=sub)
+    # 右下小印（朱砂方章 + 阴文「墨」）
+    sx, sy, ss = 1048, 462, 88
+    d.rounded_rectangle([sx, sy, sx + ss, sy + ss], radius=6, fill=VERMILION)
+    gf = _font(int(ss * 0.62))
+    bb = d.textbbox((0, 0), "墨", font=gf)
+    d.text((sx + (ss - (bb[2] - bb[0])) / 2 - bb[0],
+            sy + (ss - (bb[3] - bb[1])) / 2 - bb[1] - 2), "墨", font=gf, fill=(242, 232, 216))
+    d.text((sx - 2, sy + ss + 14), "ink-museum", font=_font(17), fill=faint)
+
+    path = os.path.join(ICONS, "og-image.webp")
+    q, n = save_webp_budget(img, path, BUDGET["og"])
+    return ("og-image.webp", img.size, q, n)
+
+
 # ---------------------------------------------------------------- 构建流程
 def build_artwork(cfg):
     print(f"\n== {cfg['id']}  {cfg['work']['artist']}《{cfg['work']['title']}》")
     sources = {}
     for s in cfg["sources"]:
-        p = download(s["cache"], s["commons"], s.get("width"), FLAGS.force_download, s.get("expect"))
+        p = download(s["cache"], s["commons"], s.get("width"), FLAGS.force_download,
+                     s.get("expect"), s.get("iiurlwidth"))
         with Image.open(p) as im:
             img = im.convert("RGB").copy()
             print(f"  源 {s['cache']} {im.size[0]}x{im.size[1]}")
@@ -587,7 +768,8 @@ def build_artwork(cfg):
         t = dict(cfg["tone"])
         t.update(spec.get("tone", {}))
         src = sources[spec["cache"]]
-        return render_tone_crop(src, spec["box"], t, size, spec.get("finish_blur", 0.0))
+        return render_tone_crop(src, spec["box"], t, size, spec.get("finish_blur", 0.0),
+                                spec.get("finish_sharp", 35))
 
     wide_img = derive("wide", WIDE)
     wide_path = os.path.join(BG, f"{cfg['id']}-wide.webp")
@@ -634,11 +816,12 @@ def build_artwork(cfg):
 def write_credits(entries):
     """assets/CREDITS.json：机器可读出处与产物清单。"""
     doc = {
-        "schemaVersion": "1.0.0",
+        "schemaVersion": "2.0.0",
         "project": "ink-museum",
         "note": "背景取自 Wikimedia Commons 公有领域（PD-old / PD-Art / CC0）宋元水墨名作；"
-                "裁切、去题跋藏印、修补扫描/册页竖缝、暖纸白平衡、近单色、轻暗角由 scripts/assets/fetch_and_compose.py 完成。"
-                "程序生成部分（宣纸底 / 纸纹 / 图标）不涉第三方版权。",
+                "裁切、去题跋藏印、修补扫描/册页竖缝、暖纸白平衡、近单色、轻暗角由 scripts/assets/fetch_and_compose.py 完成；"
+                "v2.0 新增 coldforest / clearpeak 两个展厅（clearpeak 走 Lab 青绿保色模式）。"
+                "程序生成部分（宣纸底 / 纸纹 / 图标 / 分享图）不涉第三方版权。",
         "assets": entries,
     }
     path = os.path.join(ASSETS, "CREDITS.json")
@@ -653,8 +836,10 @@ def write_credits(entries):
             merged = {}
     for e in entries:
         merged[e["id"]] = e
-    order = [a["id"] for a in ARTWORKS] + ["scroll", "paper-tile", "icons"]
-    doc["assets"] = [merged[k] for k in order if k in merged]
+    order = [a["id"] for a in ARTWORKS] + ["scroll", "paper-tile", "icons", "og-image"]
+    # 保留由其它管线（如 scripts/audio/build_audio.py）写入的条目（音频），追加在末尾
+    extra = [k for k in merged if k not in order]
+    doc["assets"] = [merged[k] for k in order if k in merged] + [merged[k] for k in extra]
     with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -663,7 +848,7 @@ def write_credits(entries):
 
 def main():
     ap = argparse.ArgumentParser(description="墨馆视觉资产构建（幂等）")
-    ap.add_argument("--only", default="", help="逗号分隔：entry,spring,water,bamboo,pavilion,scroll,tile,icons")
+    ap.add_argument("--only", default="", help="逗号分隔：entry,spring,water,bamboo,pavilion,coldforest,clearpeak,scroll,tile,icons,og-image")
     ap.add_argument("--force-download", action="store_true", help="忽略缓存重新下载源图")
     ap.add_argument("--preview", default="", help="输出预览图的目录（调构图用）")
     global FLAGS
@@ -687,20 +872,31 @@ def main():
         except Exception as e:
             print(f"  !! {cfg['id']} 失败: {e}")
             raise SystemExit(1)
+        if cfg["tone"].get("color"):
+            proc = [
+                "裁去卷首/卷尾题跋与藏印区域（裁切框见 derivatives[].crop 归一化坐标）",
+                "低通光照场校正（去扫描拼缝亮度台阶与老照片光照不均）",
+                "暖纸白平衡 + Lab 青绿保色（L 走暖纸双色调，a/b 保留矿物色并去纸地底色，sat=0.70 控饱和）",
+                "亮度中值去噪（保留墨线边缘）；轻度锐化；暗角 ≤12%",
+                "出图前做轻柔化（只削极高频绢纹）以达标体积",
+                "不添加任何文字/水印",
+            ]
+        else:
+            proc = [
+                "裁去色卡/边框/装裱/题跋/藏印区域（裁切框见 derivatives[].crop 归一化坐标）",
+                "竖向扫描/册页接缝以邻近纹理克隆修补（水图）",
+                "低通光照场校正（去扫描拼缝亮度台阶与老照片光照不均）",
+                "暖纸白平衡 + 近单色双色调（纸白 #f2e8d8 / 深墨 #1c1813）",
+                "亮度中值去噪（保留墨线边缘）；轻度锐化；暗角 ≤12%",
+                "出图前做轻柔化（只削极高频纸纹）以达标体积，观感保持墨线清晰",
+                "不添加任何文字/水印",
+            ]
         meta = {"id": cfg["id"], "work": cfg["work"],
                 "sources": [dict(commons_meta(s["commons"]),
                                  cache=s["cache"],
                                  downloadWidth=s.get("width")) for s in cfg["sources"]],
                 "license": "PD-Art / PD-old（公有领域）",
-                "processing": [
-                    "裁去色卡/边框/装裱/题跋/藏印区域（裁切框见 derivatives[].crop 归一化坐标）",
-                    "竖向扫描/册页接缝以邻近纹理克隆修补（水图）",
-                    "低通光照场校正（去扫描拼缝亮度台阶与老照片光照不均）",
-                    "暖纸白平衡 + 近单色双色调（纸白 #f2e8d8 / 深墨 #1c1813）",
-                    "亮度中值去噪（保留墨线边缘）；轻度锐化；暗角 ≤12%",
-                    "出图前做轻柔化（只削极高频纸纹）以达标体积，观感保持墨线清晰",
-                    "不添加任何文字/水印",
-                ],
+                "processing": proc,
                 "derivatives": rows}
         entries.append(meta)
 
@@ -730,6 +926,19 @@ def main():
             "derivatives": [{"kind": "tile", "file": "assets/paper-tile.webp",
                              "width": size[0], "height": size[1], "bytes": n, "quality": q,
                              "budgetBytes": BUDGET["tile"], "ok": n <= BUDGET["tile"]}],
+        })
+    if not only or "og-image" in only:
+        name, size, q, n = build_og_image()
+        print(f"  {name:24s} {size[0]}x{size[1]}  {n/1024:7.1f}KB  q={q}")
+        entries.append({
+            "id": "og-image",
+            "work": {"title": "分享图 og-image", "artist": "程序合成（画面取自已收录的公有领域藏品）",
+                     "generatedBy": "scripts/assets/fetch_and_compose.py"},
+            "license": "程序生成：画面为已收录的 PD 藏品（富春山居图）+ 自有标题文字，无第三方权利",
+            "processing": ["1200×630 宣纸底 + 富春山居图横带（下缘渐隐）+「墨馆」标题/副题 + 朱砂小印"],
+            "derivatives": [{"kind": "og", "file": "assets/icons/og-image.webp",
+                             "width": size[0], "height": size[1], "bytes": n, "quality": q,
+                             "budgetBytes": BUDGET["og"], "ok": n <= BUDGET["og"]}],
         })
     if not only or "icons" in only:
         rows = build_icons()

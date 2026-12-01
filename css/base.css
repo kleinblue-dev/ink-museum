@@ -561,3 +561,8 @@ body[data-step="ink"] .chrome {
     padding-bottom: calc(var(--safe-b) + 14px);
   }
 }
+/* ============ v2：声音角标（文件缺失时可被 main.js 隐藏） ============ */
+
+.corner-btn--sound[hidden] {
+  display: none;
+}

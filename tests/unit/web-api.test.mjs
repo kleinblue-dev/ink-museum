@@ -28,7 +28,7 @@ test('buildPayload：结构符合后端契约，ink 三项都被 clamp', () => {
   session.post = { tight: 3, tired: 3, scattered: 2, mood: 'quiet' };
   session.ink = { strokes: 900001, stamps: 700000, ms: 1200000 };
   const payload = buildPayload(session, 'data:image/webp;base64,AAAA', 'quiet');
-  assert.equal(payload.schemaVersion, '1.0.0');
+  assert.equal(payload.schemaVersion, '2.0.0'); // v2：session schema 升到 2.0.0
   assert.equal(payload.clientId, 'im_abcdefgh12345678');
   assert.equal(payload.sceneId, 'spring');
   assert.deepEqual(payload.pre, { tight: 5, tired: 6, scattered: 4 });

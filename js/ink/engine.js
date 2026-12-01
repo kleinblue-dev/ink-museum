@@ -45,13 +45,13 @@
  * 一、纯逻辑（不碰 DOM；node --test 通过 createInkEngine.pure 取用）
  * ============================================================ */
 
-function clamp(v, lo, hi){ return v < lo ? lo : v > hi ? hi : v; }
+function inkClamp(v, lo, hi){ return v < lo ? lo : v > hi ? hi : v; }
 
-var HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
+var INK_HEX_RE = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-function hexToRgb(hex){
+function inkHexToRgb(hex){
   if (typeof hex !== 'string') return null;
-  var m = HEX_RE.exec(hex.trim());
+  var m = INK_HEX_RE.exec(hex.trim());
   if (!m) return null;
   var s = m[1];
   if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
@@ -62,13 +62,13 @@ function hexToRgb(hex){
   };
 }
 
-function rgbCss(rgb, alpha){
-  var a = alpha == null ? 1 : clamp(alpha, 0, 1);
+function inkRgbCss(rgb, alpha){
+  var a = alpha == null ? 1 : inkClamp(alpha, 0, 1);
   return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
 }
 
 /* sRGB 相对亮度。只用来做"色彩视觉重量"的近似，不做任何解释性判断。 */
-function rgbLum(rgb){
+function inkRgbLum(rgb){
   function ch(c){
     c = c / 255;
     return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
@@ -80,33 +80,33 @@ function rgbLum(rgb){
  * 赭石/藤黄在纸上比墨"轻"，同样的 alpha 会显得没蘸饱；按亮度抬一点，
  * 只乘在渲染的 globalAlpha 上，不改颜色本身。墨心实测值：墨1.00 / 赭1.30 /
  * 花青1.04 / 藤黄1.62 / 朱砂1.14，这条公式与它们误差 ±0.1 内。 */
-function colorWeight(rgb){
+function inkColorWeight(rgb){
   if (!rgb) return 1;
-  return clamp(1 + (rgbLum(rgb) - 0.02) * 2.2, 0.9, 1.75);
+  return inkClamp(1 + (inkRgbLum(rgb) - 0.02) * 2.2, 0.9, 1.75);
 }
 
 /* 缺省 palette：墨 / 赭石 / 花青 / 朱砂（前台会传 content 里每场景的 palette） */
-var DEFAULT_PALETTE = ['#1a1a18', '#a35a2e', '#31556f', '#a83a2c'];
+var INK_DEFAULT_PALETTE = ['#1a1a18', '#a35a2e', '#31556f', '#a83a2c'];
 
-function makePaletteColor(hex){
-  var rgb = hexToRgb(hex);
+function inkMakePaletteColor(hex){
+  var rgb = inkHexToRgb(hex);
   if (!rgb) return null;
-  return { css: rgbCss(rgb, 1), rgb: rgb, f: colorWeight(rgb) };
+  return { css: inkRgbCss(rgb, 1), rgb: rgb, f: inkColorWeight(rgb) };
 }
 
-function normalizePalette(list){
+function inkNormalizePalette(list){
   var out = [];
   var src = Array.isArray(list) ? list : [];
   for (var i = 0; i < src.length; i++){
     var item = src[i];
     var c = null;
-    if (typeof item === 'string') c = makePaletteColor(item);
-    else if (item && typeof item.css === 'string') c = makePaletteColor(item.css);
+    if (typeof item === 'string') c = inkMakePaletteColor(item);
+    else if (item && typeof item.css === 'string') c = inkMakePaletteColor(item.css);
     if (c) out.push(c);
   }
   if (!out.length){
-    for (var k = 0; k < DEFAULT_PALETTE.length; k++){
-      var d = makePaletteColor(DEFAULT_PALETTE[k]);
+    for (var k = 0; k < INK_DEFAULT_PALETTE.length; k++){
+      var d = inkMakePaletteColor(INK_DEFAULT_PALETTE[k]);
       if (d) out.push(d);
     }
   }
@@ -114,53 +114,53 @@ function normalizePalette(list){
 }
 
 /* 三档墨色。ink 同时用于墨块渲染浓淡；alpha/radius 给自由笔；dry 控制飞白量。 */
-var TONES = {
+var INK_TONES = {
   light:  { ink: 0.34, alpha: 0.62, radius: 0.88, dry: 0.05 },
   medium: { ink: 0.62, alpha: 1.00, radius: 1.05, dry: 0.16 },
   dark:   { ink: 0.92, alpha: 1.42, radius: 1.18, dry: 0.42 },
 };
 
-function normalizeTone(tone){
-  return Object.prototype.hasOwnProperty.call(TONES, tone) ? tone : 'medium';
+function inkNormalizeTone(tone){
+  return Object.prototype.hasOwnProperty.call(INK_TONES, tone) ? tone : 'medium';
 }
 
-function toneParams(tone){ return TONES[normalizeTone(tone)]; }
+function inkToneParams(tone){ return INK_TONES[inkNormalizeTone(tone)]; }
 
-function normalizeSize(v){
+function inkNormalizeSize(v){
   var n = Number(v);
   if (!Number.isFinite(n)) return 1;
-  return clamp(n, 0.5, 2);
+  return inkClamp(n, 0.5, 2);
 }
 
-function normalizeRotation(deg){
+function inkNormalizeRotation(deg){
   var d = Number(deg);
   if (!Number.isFinite(d)) return 0;
   return ((d % 360) + 360) % 360;
 }
 
-function normalizeColorIndex(i, paletteLength, fallback){
+function inkNormalizeColorIndex(i, paletteLength, fallback){
   var len = Math.max(1, Math.floor(paletteLength) || 1);
   var fb = Number.isFinite(fallback) ? Math.floor(fallback) : 0;
   var n = Number(i);
-  if (!Number.isFinite(n)) return clamp(fb, 0, len - 1);
-  return clamp(Math.floor(n), 0, len - 1);
+  if (!Number.isFinite(n)) return inkClamp(fb, 0, len - 1);
+  return inkClamp(Math.floor(n), 0, len - 1);
 }
 /* 屏幕坐标 → 画布归一化坐标（0..1，越界夹住）。
  * 已处理 pointer 事件的 clientX/Y 与 getBoundingClientRect 的偏移，
  * 也处理 CSS 尺寸 ≠ 设备像素的情况（引擎内部一律用 CSS 坐标，ctx 已按 dpr 缩放）。*/
-function coordsToNormalized(clientX, clientY, rect){
+function inkCoordsToNormalized(clientX, clientY, rect){
   var r = rect || { left: 0, top: 0, width: 1, height: 1 };
   var w = r.width > 0 ? r.width : 1;
   var h = r.height > 0 ? r.height : 1;
   return {
-    x: clamp((Number(clientX) - (r.left || 0)) / w, 0, 1),
-    y: clamp((Number(clientY) - (r.top || 0)) / h, 0, 1),
+    x: inkClamp((Number(clientX) - (r.left || 0)) / w, 0, 1),
+    y: inkClamp((Number(clientY) - (r.top || 0)) / h, 0, 1),
   };
 }
 
 /* 一段位移要插几个落笔点：间距按笔尖半径给，避免快速拖动时断成一串点。
  * 返回的是「从 from 到 to 的中间点」，不含 from、含 to。*/
-function brushSteps(fromX, fromY, toX, toY, spacing){
+function inkBrushSteps(fromX, fromY, toX, toY, spacing){
   var dx = toX - fromX;
   var dy = toY - fromY;
   var dist = Math.sqrt(dx * dx + dy * dy);
@@ -174,7 +174,7 @@ function brushSteps(fromX, fromY, toX, toY, spacing){
 }
 
 /* 可复现随机（墨心同款）：同一 seed 生成同样的笔尖纹理/飞白。 */
-function mulberry32(a){
+function inkMulberry32(a){
   return function(){
     a |= 0; a = a + 0x6D2B79F5 | 0;
     var t = Math.imul(a ^ a >>> 15, 1 | a);
@@ -183,7 +183,7 @@ function mulberry32(a){
   };
 }
 
-function nowMs(){
+function inkNowMs(){
   if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') return performance.now();
   return Date.now();
 }
@@ -195,7 +195,7 @@ function nowMs(){
  *   - removeAt/insertAt 给"提起重摆"用：把某一笔摘出来、放回原位（取消时）
  *   - bake(n) 摘走最老的 n 条（引擎把它们画进底图），floor 相应减少
  * 注意：被 bake 掉的 op 不进历史但视觉保留在底图 —— 撤销不会误删底图内容。*/
-function createHistory(opts){
+function inkCreateHistory(opts){
   opts = opts || {};
   var maxUndo = Math.max(1, Math.floor(opts.maxUndo) || 60);
   var ops = [];
@@ -233,7 +233,7 @@ function createHistory(opts){
     },
     insertAt: function(i, op){
       if (!op) return -1;
-      var at = clamp(Math.floor(i), 0, ops.length);
+      var at = inkClamp(Math.floor(i), 0, ops.length);
       ops.splice(at, 0, op);
       adjustFloorOnInsert(at);
       return at;
@@ -260,10 +260,10 @@ function createHistory(opts){
  *    落笔时按参数 drawImage，op 里只存参数 ⇒ 撤销重放逐像素一致。
  * ============================================================ */
 
-var SPRITE_SIZE = 128;
+var INK_SPRITE_SIZE = 128;
 
-function buildTipSprite(rgb, kind, seed){
-  var size = SPRITE_SIZE;
+function inkBuildTipSprite(rgb, kind, seed){
+  var size = INK_SPRITE_SIZE;
   var h = size / 2;
   var cv = document.createElement('canvas');
   cv.width = size; cv.height = size;
@@ -289,7 +289,7 @@ function buildTipSprite(rgb, kind, seed){
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
 
-  var rnd = mulberry32(seed);
+  var rnd = inkMulberry32(seed);
   /* 颗粒：擦掉一点 alpha，像墨在纸纤维里吃得不匀（避免变成完美的圆） */
   g.save();
   g.globalCompositeOperation = 'destination-out';
@@ -321,20 +321,20 @@ function buildTipSprite(rgb, kind, seed){
   return cv;
 }
 
-function buildSprites(palette){
+function inkBuildSprites(palette){
   var out = [];
   for (var i = 0; i < palette.length; i++){
     var rgb = palette[i].rgb;
     out.push({
-      soft: buildTipSprite(rgb, 'soft', 9001 + i * 17),
-      core: buildTipSprite(rgb, 'core', 9101 + i * 17),
-      dry:  buildTipSprite(rgb, 'dry', 9201 + i * 17),
+      soft: inkBuildTipSprite(rgb, 'soft', 9001 + i * 17),
+      core: inkBuildTipSprite(rgb, 'core', 9101 + i * 17),
+      dry:  inkBuildTipSprite(rgb, 'dry', 9201 + i * 17),
     });
   }
   return out;
 }
 
-function drawSprite(g, sprite, x, y, radius, alpha, rot){
+function inkDrawSprite(g, sprite, x, y, radius, alpha, rot){
   if (!(alpha > 0.002) || !(radius > 0.2)) return;
   g.save();
   g.globalAlpha = Math.min(1, alpha);
@@ -349,12 +349,12 @@ function drawSprite(g, sprite, x, y, radius, alpha, rot){
  * 三、芥子园墨块：线稿形状 → 墨（墨心 renderPieceMask 的移植）
  *    掩膜是位图（一层 alpha），先做"同 alpha、只换颜色"的副本，
  *    再走 湿晕24遍 → 主体12~24遍 → 骨1遍 → 飞白 四层。
- *    buildRibs 从形状自己的梯度里找飞白落脚点和朝向。
+ *    inkBuildRibs 从形状自己的梯度里找飞白落脚点和朝向。
  * ============================================================ */
 
-var STAMP_INSET = 0.62;   // 几何只用画布中间这片 ⇒ 四周留白，湿晕不会被边缘裁成直角
+var INK_STAMP_INSET = 0.62;   // 几何只用画布中间这片 ⇒ 四周留白，湿晕不会被边缘裁成直角
 
-function buildRibs(img, nw, nh){
+function inkBuildRibs(img, nw, nh){
   var R = 8;                                             // 每 8 个源像素一格
   var gw = Math.max(4, Math.round(nw / R));
   var gh = Math.max(4, Math.round(nh / R));
@@ -391,18 +391,18 @@ function buildRibs(img, nw, nh){
  * entry = {id,label,g,z,seed,spec:{w,h,seed},ribs}
  * colored = 该墨色下、保 alpha 的着色掩膜副本
  * ink = 0..1（淡/中/浓），f = 该墨色的视觉重量补偿 */
-function renderStampPiece(entry, colored, ink, D, f){
+function inkRenderStampPiece(entry, colored, ink, D, f){
   var spec = entry.spec;
   var cw = Math.max(2, Math.round(spec.w * D));
   var ch = Math.max(2, Math.round(spec.h * D));
   var cv = document.createElement('canvas');
   cv.width = cw; cv.height = ch;
   var g = cv.getContext('2d');
-  var iw = cw * STAMP_INSET;
-  var ih = ch * STAMP_INSET;
+  var iw = cw * INK_STAMP_INSET;
+  var ih = ch * INK_STAMP_INSET;
   g.translate((cw - iw) / 2, (ch - ih) / 2);
 
-  var rnd = mulberry32(spec.seed * 7 + 13);
+  var rnd = inkMulberry32(spec.seed * 7 + 13);
   var base = Math.max(iw, ih);
   var ribs = entry.ribs || [];
   var weight = f || 1;
@@ -453,7 +453,7 @@ function renderStampPiece(entry, colored, ink, D, f){
     dy: (rnd() - 0.5) * base * 0.005,
   });
 
-  /* 4) 飞白：墨越浓越飞白；落脚点和朝向来自 buildRibs。*/
+  /* 4) 飞白：墨越浓越飞白；落脚点和朝向来自 inkBuildRibs。*/
   var nFly = Math.round((0.6 + ink * 4.4) * ribs.length / 900);
   g.save();
   g.globalCompositeOperation = 'destination-out';
@@ -480,13 +480,13 @@ function renderStampPiece(entry, colored, ink, D, f){
  * 四、引擎本体
  * ============================================================ */
 
-var DPR_CAP = 2;                 // devicePixelRatio 上限（再高对墨迹没有肉眼收益，内存翻倍）
-var MAX_DEVICE_PIXELS = 7e6;     // 画布设备像素上限（1600×900@2x = 5.76M，留余量）
-var HISTORY_MAX = 60;            // 可撤步数（契约要求 ≥50）
-var BAKE_TRIGGER = 200;          // 历史长到这个数就把不可撤部分烘焙进底图
-var STAMP_CACHE_MAX = 16;        // 墨块离屏位图 LRU 上限
-var TINT_CACHE_MAX = 24;         // 着色掩膜 LRU 上限
-var THUMB_CACHE_MAX = 48;        // 缩略图 dataURL 上限
+var INK_DPR_CAP = 2;                 // devicePixelRatio 上限（再高对墨迹没有肉眼收益，内存翻倍）
+var INK_MAX_DEVICE_PIXELS = 7e6;     // 画布设备像素上限（1600×900@2x = 5.76M，留余量）
+var INK_HISTORY_MAX = 60;            // 可撤步数（契约要求 ≥50）
+var INK_BAKE_TRIGGER = 200;          // 历史长到这个数就把不可撤部分烘焙进底图
+var INK_STAMP_CACHE_MAX = 16;        // 墨块离屏位图 LRU 上限
+var INK_TINT_CACHE_MAX = 24;         // 着色掩膜 LRU 上限
+var INK_THUMB_CACHE_MAX = 48;        // 缩略图 dataURL 上限
 
 export function createInkEngine(opts){
   opts = opts || {};
@@ -497,8 +497,8 @@ export function createInkEngine(opts){
   var ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('createInkEngine: 2D context 不可用');
 
-  var tCreate = nowMs();
-  var palette = normalizePalette(opts.palette);
+  var tCreate = inkNowMs();
+  var palette = inkNormalizePalette(opts.palette);
   var onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
   var onFirstStroke = typeof opts.onFirstStroke === 'function' ? opts.onFirstStroke : null;
 
@@ -506,7 +506,7 @@ export function createInkEngine(opts){
     /* 当前笔上的设置（对应契约的 setTool/setTone/...） */
     tool: 'brush',
     tone: 'medium',
-    color: normalizeColorIndex(opts.defaultColor, palette.length, 0),
+    color: inkNormalizeColorIndex(opts.defaultColor, palette.length, 0),
     size: 1,
     rotation: 0,
     stampId: null,
@@ -516,7 +516,7 @@ export function createInkEngine(opts){
     cssW: 0, cssH: 0, dpr: 1, D: 2,
 
     /* 历史与底图 */
-    history: createHistory({ maxUndo: HISTORY_MAX }),
+    history: inkCreateHistory({ maxUndo: INK_HISTORY_MAX }),
     bakedOps: [],
     base: null,
     baseCtx: null,
@@ -556,7 +556,7 @@ export function createInkEngine(opts){
     },
   };
 
-  var sprites = buildSprites(palette);   // 每个墨色 3 张笔尖精灵（启动时一次性生成）
+  var sprites = inkBuildSprites(palette);   // 每个墨色 3 张笔尖精灵（启动时一次性生成）
 
   var listeners = [];
   var resizeObserver = null;
@@ -586,7 +586,7 @@ export function createInkEngine(opts){
   /* 墨块离屏位图的分辨率：≈ 落墨时的设备像素，避免放大糊（上限 2.5× 控内存）。
    * size=1 时 drawImage 基本 1:1；旋转/缩放由 drawImage 处理。 */
   function stampRenderD(){
-    return clamp(S.dpr * (S.cssW / 800), 1.25, 2.5);
+    return inkClamp(S.dpr * (S.cssW / 800), 1.25, 2.5);
   }
 
   function applySize(){
@@ -594,9 +594,9 @@ export function createInkEngine(opts){
     var m = measure();
     if (!m.cssW || !m.cssH) return false;
     var dpr = 1;
-    if (typeof window !== 'undefined' && window.devicePixelRatio) dpr = Math.min(window.devicePixelRatio, DPR_CAP);
+    if (typeof window !== 'undefined' && window.devicePixelRatio) dpr = Math.min(window.devicePixelRatio, INK_DPR_CAP);
     var area = m.cssW * m.cssH;
-    var dprEff = Math.min(dpr, Math.sqrt(MAX_DEVICE_PIXELS / Math.max(1, area)));
+    var dprEff = Math.min(dpr, Math.sqrt(INK_MAX_DEVICE_PIXELS / Math.max(1, area)));
     var devW = Math.max(1, Math.round(m.cssW * dprEff));
     var devH = Math.max(1, Math.round(m.cssH * dprEff));
     var changed = devW !== canvas.width || devH !== canvas.height || m.cssW !== S.cssW || m.cssH !== S.cssH;
@@ -644,7 +644,7 @@ export function createInkEngine(opts){
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = palette[colorIdx] ? palette[colorIdx].css : '#000000';
     g.fillRect(0, 0, cv.width, cv.height);
-    lruSet(S.tintCache, key, cv, TINT_CACHE_MAX);
+    lruSet(S.tintCache, key, cv, INK_TINT_CACHE_MAX);
     return cv;
   }
 
@@ -652,16 +652,16 @@ export function createInkEngine(opts){
   function getStampPiece(id, colorIdx, tone){
     var entry = S.stampById.get(id);
     if (!entry) return null;
-    var t = normalizeTone(tone);
+    var t = inkNormalizeTone(tone);
     var key = id + '|' + colorIdx + '|' + t;
     var cv = lruGet(S.stampCache, key);
     if (cv) return cv;
     var colored = entryColored(entry, colorIdx);
     if (!colored) return null;
-    var t0 = nowMs();
-    cv = renderStampPiece(entry, colored, toneParams(t).ink, S.D || 2, palette[colorIdx] ? palette[colorIdx].f : 1);
-    S.perf.lastStampMs = +(nowMs() - t0).toFixed(2);
-    lruSet(S.stampCache, key, cv, STAMP_CACHE_MAX);
+    var t0 = inkNowMs();
+    cv = inkRenderStampPiece(entry, colored, inkToneParams(t).ink, S.D || 2, palette[colorIdx] ? palette[colorIdx].f : 1);
+    S.perf.lastStampMs = +(inkNowMs() - t0).toFixed(2);
+    lruSet(S.stampCache, key, cv, INK_STAMP_CACHE_MAX);
     return cv;
   }
 
@@ -694,9 +694,9 @@ export function createInkEngine(opts){
     var x = dab.x * S.cssW;
     var y = dab.y * S.cssH;
     var r = Math.max(0.5, dab.r * S.cssW);
-    drawSprite(g, sp.soft, x, y, r * 1.55, dab.a * 0.30, dab.rot);
-    drawSprite(g, sp.core, x, y, r * 1.00, dab.a * (1 - dab.dry * 0.30), dab.rot);
-    if (dab.dry > 0.02) drawSprite(g, sp.dry, x, y, r * 0.95, dab.a * dab.dry * 0.60, dab.rot);
+    inkDrawSprite(g, sp.soft, x, y, r * 1.55, dab.a * 0.30, dab.rot);
+    inkDrawSprite(g, sp.core, x, y, r * 1.00, dab.a * (1 - dab.dry * 0.30), dab.rot);
+    if (dab.dry > 0.02) inkDrawSprite(g, sp.dry, x, y, r * 0.95, dab.a * dab.dry * 0.60, dab.rot);
   }
 
   function drawOp(g, op){
@@ -735,10 +735,10 @@ export function createInkEngine(opts){
     rebuildBase();
   }
 
-  /* 历史超过 BAKE_TRIGGER：把"已经不可撤"的老 op 画进底图并从栈里摘走。
+  /* 历史超过 INK_BAKE_TRIGGER：把"已经不可撤"的老 op 画进底图并从栈里摘走。
    * 视觉不变（底图在重放时先画）；底图不参与撤销，所以撤销只会撤最近的可撤笔。*/
   function maybeBake(){
-    if (S.history.length < BAKE_TRIGGER) return;
+    if (S.history.length < INK_BAKE_TRIGGER) return;
     var n = S.history.bakeCount();
     if (n <= 0) return;
     var moved = S.history.bake(n);
@@ -775,7 +775,7 @@ export function createInkEngine(opts){
 
   /* 第一次真正见墨时触发 onFirstStroke（只触发一次；clear 不会重新触发） */
   function markInk(){
-    if (!S.firstInkAt) S.firstInkAt = nowMs();
+    if (!S.firstInkAt) S.firstInkAt = inkNowMs();
     if (!S.firstStrokeFired){
       S.firstStrokeFired = true;
       if (onFirstStroke){
@@ -809,7 +809,7 @@ export function createInkEngine(opts){
       strokes: c.strokes,
       stamps: c.stamps,
       /* ms = 从第一次见墨到现在的时长（还没落墨就是 0） */
-      ms: S.firstInkAt ? Math.max(0, Math.round(nowMs() - S.firstInkAt)) : 0,
+      ms: S.firstInkAt ? Math.max(0, Math.round(inkNowMs() - S.firstInkAt)) : 0,
       inkCoverage: inkCoverage(),
     };
   }
@@ -821,11 +821,11 @@ export function createInkEngine(opts){
   function undoInternal(){
     if (S.destroyed) return false;
     if (S.stroke || S.live) finishActive();
-    var t0 = nowMs();
+    var t0 = inkNowMs();
     var op = S.history.undo();
     if (!op) return false;
     replay();
-    S.perf.undoMs = +(nowMs() - t0).toFixed(2);
+    S.perf.undoMs = +(inkNowMs() - t0).toFixed(2);
     emitChange();
     return true;
   }
@@ -858,7 +858,7 @@ export function createInkEngine(opts){
         try {
           var nw = im.naturalWidth || im.width;
           var nh = im.naturalHeight || im.height;
-          var ribs = buildRibs(im, nw, nh);
+          var ribs = inkBuildRibs(im, nw, nh);
           var spec = { w: m.w || 160, h: m.h || 120, seed: m.s || 1 };
           S.maskImgs.set(name, im);
           S.maskRibs.set(name, ribs);
@@ -900,7 +900,7 @@ export function createInkEngine(opts){
       S.maskErrors = Array.from(failedSet);
       refreshStampDefs();
       S.ready = true;
-      S.perf.masksReadyMs = +(nowMs() - tCreate).toFixed(1);
+      S.perf.masksReadyMs = +(inkNowMs() - tCreate).toFixed(1);
       S.perf.firstFrameMs = S.perf.masksReadyMs;
       if (S.maskErrors.length && typeof console !== 'undefined' && console.warn){
         console.warn('[ink-engine] 掩膜部分失败（这些墨块不可用）：', S.maskErrors.join(', '));
@@ -964,14 +964,14 @@ export function createInkEngine(opts){
    * 下限 4px 保证手机窄屏也成"墨线"而不是发丝。 */
   function brushBaseRadius(){
     var w = S.cssW || 800;
-    var size = normalizeSize(S.size);
-    return clamp(w * 0.008 * Math.pow(size, 1.35), 5, w * 0.024);
+    var size = inkNormalizeSize(S.size);
+    return inkClamp(w * 0.008 * Math.pow(size, 1.35), 5, w * 0.024);
   }
 
   function pressureOf(e){
     if (!e) return 1;
     if (e.pointerType === 'pen' && typeof e.pressure === 'number' && e.pressure > 0){
-      return clamp(0.45 + e.pressure * 1.1, 0.4, 1.5);
+      return inkClamp(0.45 + e.pressure * 1.1, 0.4, 1.5);
     }
     return 1;
   }
@@ -979,39 +979,39 @@ export function createInkEngine(opts){
   /* 一颗落笔点入 op：坐标 0..1、半径按画布宽归一化 —— resize 后重放仍同构图。*/
   function pushDab(op, x, y, radiusPx, alpha, rot, dry){
     op.dabs.push({
-      x: +clamp(x, -0.2, 1.2).toFixed(5),
-      y: +clamp(y, -0.2, 1.2).toFixed(5),
+      x: +inkClamp(x, -0.2, 1.2).toFixed(5),
+      y: +inkClamp(y, -0.2, 1.2).toFixed(5),
       r: Math.max(0.0008, radiusPx / Math.max(1, S.cssW)),
-      a: clamp(alpha, 0.004, 0.85),
+      a: inkClamp(alpha, 0.004, 0.85),
       rot: Math.round(rot * 1000) / 1000,
-      dry: clamp(dry, 0, 0.85),
+      dry: inkClamp(dry, 0, 0.85),
     });
   }
 
   function makeDab(op, x, y, radiusPx, angle, pressureK, rnd){
-    var tone = toneParams(op.tone);
+    var tone = inkToneParams(op.tone);
     var r = radiusPx * (0.82 + rnd() * 0.34);
     var a = 0.140 * tone.alpha * (0.70 + rnd() * 0.60) * (0.9 + pressureK * 0.1);
-    var dry = clamp(tone.dry * (0.35 + rnd() * 1.00) + (rnd() < 0.12 ? 0.16 : 0), 0, 0.70);
+    var dry = inkClamp(tone.dry * (0.35 + rnd() * 1.00) + (rnd() < 0.12 ? 0.16 : 0), 0, 0.70);
     pushDab(op, x, y, r, a, angle + (rnd() - 0.5) * 0.5, dry);
   }
 
   function beginBrush(pt, e){
-    var tone = normalizeTone(S.tone);
+    var tone = inkNormalizeTone(S.tone);
     var pressureK = pressureOf(e);
-    var op = { kind: 'brush', color: S.color, tone: tone, size: normalizeSize(S.size), dabs: [] };
-    S.stroke = { op: op, lastX: pt.x, lastY: pt.y, lastT: nowMs(), pressure: pressureK };
+    var op = { kind: 'brush', color: S.color, tone: tone, size: inkNormalizeSize(S.size), dabs: [] };
+    S.stroke = { op: op, lastX: pt.x, lastY: pt.y, lastT: inkNowMs(), pressure: pressureK };
     markInk();
-    var t0 = nowMs();
-    var tp = toneParams(tone);
-    var base = brushBaseRadius() * tp.radius * clamp(0.6 + pressureK * 0.5, 0.6, 1.4);
+    var t0 = inkNowMs();
+    var tp = inkToneParams(tone);
+    var base = brushBaseRadius() * tp.radius * inkClamp(0.6 + pressureK * 0.5, 0.6, 1.4);
     var rnd = Math.random;
     /* 点落：三颗微错位的点 + 一颗很淡的渗化边 —— 墨点本来就不是规整圆 */
     makeDab(op, pt.x, pt.y, base, 0, pressureK, rnd);
     makeDab(op, pt.x + (rnd() - 0.5) * 0.004, pt.y + (rnd() - 0.5) * 0.004, base * 0.78, 0, pressureK, rnd);
     pushDab(op, pt.x, pt.y, base * 1.9, 0.008 * tp.alpha, 0, 0);
     for (var i = 0; i < op.dabs.length; i++) drawBrushDab(ctx, op, op.dabs[i]);
-    S.perf.lastStrokeMs = +(nowMs() - t0).toFixed(2);
+    S.perf.lastStrokeMs = +(inkNowMs() - t0).toFixed(2);
   }
 
   function strokeTo(pt){
@@ -1022,13 +1022,13 @@ export function createInkEngine(opts){
     var dyPx = (pt.y - s.lastY) * S.cssH;
     var distPx = Math.sqrt(dxPx * dxPx + dyPx * dyPx);
     if (distPx < 0.6) return;
-    var dt = Math.max(1, nowMs() - s.lastT);
+    var dt = Math.max(1, inkNowMs() - s.lastT);
     var speed = distPx / dt;                     // px/ms
     var baseR = brushBaseRadius();
-    var tp = toneParams(op.tone);
+    var tp = inkToneParams(op.tone);
     var stepLen = Math.max(1.0, baseR * 0.26);
     var steps = Math.min(48, Math.max(1, Math.round(distPx / stepLen)));
-    var widthK = clamp(1.24 - speed / 2.4, 0.62, 1.22);   // 慢 = 重 = 宽（墨间手感）
+    var widthK = inkClamp(1.24 - speed / 2.4, 0.62, 1.22);   // 慢 = 重 = 宽（墨间手感）
     var angle = Math.atan2(dyPx, dxPx);
     var rnd = Math.random;
     var n0 = op.dabs.length;
@@ -1044,7 +1044,7 @@ export function createInkEngine(opts){
     for (var k = n0; k < op.dabs.length; k++) drawBrushDab(ctx, op, op.dabs[k]);
     s.lastX = pt.x;
     s.lastY = pt.y;
-    s.lastT = nowMs();
+    s.lastT = inkNowMs();
   }
 
   function endBrush(commit){
@@ -1174,7 +1174,7 @@ export function createInkEngine(opts){
       live = {
         op: {
           kind: 'stamp', stamp: id, x: pt.x, y: pt.y, rot: S.rotation,
-          size: normalizeSize(S.size), color: S.color, tone: normalizeTone(S.tone),
+          size: inkNormalizeSize(S.size), color: S.color, tone: inkNormalizeTone(S.tone),
         },
         fromIndex: -1,
         mode: 'new',
@@ -1202,8 +1202,8 @@ export function createInkEngine(opts){
     var dxPx = (pt.x - L.startX) * S.cssW;
     var dyPx = (pt.y - L.startY) * S.cssH;
     if (!L.moved && Math.sqrt(dxPx * dxPx + dyPx * dyPx) > 2) L.moved = true;
-    L.op.x = clamp(pt.x - L.grabDX, 0, 1);
-    L.op.y = clamp(pt.y - L.grabDY, 0, 1);
+    L.op.x = inkClamp(pt.x - L.grabDX, 0, 1);
+    L.op.y = inkClamp(pt.y - L.grabDY, 0, 1);
     if (L.moved){
       if (!S.scene) snapshotScene();
       scheduleLiveFrame();
@@ -1249,7 +1249,7 @@ export function createInkEngine(opts){
     var rect = canvas.getBoundingClientRect
       ? canvas.getBoundingClientRect()
       : { left: 0, top: 0, width: S.cssW, height: S.cssH };
-    return coordsToNormalized(e.clientX, e.clientY, rect);
+    return inkCoordsToNormalized(e.clientX, e.clientY, rect);
   }
 
   function canDraw(){ return !S.destroyed && S.interactive; }
@@ -1274,9 +1274,9 @@ export function createInkEngine(opts){
     if (e.cancelable){ try { e.preventDefault(); } catch (err) {} }
     var pt = eventPoint(e);
     if (S.stroke){
-      var t0 = nowMs();
+      var t0 = inkNowMs();
       strokeTo(pt);
-      var dt = nowMs() - t0;
+      var dt = inkNowMs() - t0;
       S.perf.lastStrokeMs = +dt.toFixed(2);
       if (dt > S.perf.maxStrokeMs) S.perf.maxStrokeMs = +dt.toFixed(2);
     } else if (S.live){
@@ -1315,19 +1315,19 @@ export function createInkEngine(opts){
     o = o || {};
     var entry = S.stampById.get(String(id));
     if (!entry) return '';
-    var colorIdx = normalizeColorIndex(o.color == null ? S.color : o.color, palette.length, 0);
-    var tone = normalizeTone(o.tone || S.tone);
-    var width = Math.round(clamp(o.width || 120, 24, 320));
+    var colorIdx = inkNormalizeColorIndex(o.color == null ? S.color : o.color, palette.length, 0);
+    var tone = inkNormalizeTone(o.tone || S.tone);
+    var width = Math.round(inkClamp(o.width || 120, 24, 320));
     var key = entry.id + '|' + colorIdx + '|' + tone + '|' + width;
     var cached = S.thumbCache.get(key);
     if (cached) return cached;
     var colored = entryColored(entry, colorIdx);
     if (!colored) return '';
-    var D = clamp(width / Math.max(1, entry.spec.w), 0.08, 2.5);
-    var piece = renderStampPiece(entry, colored, toneParams(tone).ink, D, palette[colorIdx] ? palette[colorIdx].f : 1);
+    var D = inkClamp(width / Math.max(1, entry.spec.w), 0.08, 2.5);
+    var piece = inkRenderStampPiece(entry, colored, inkToneParams(tone).ink, D, palette[colorIdx] ? palette[colorIdx].f : 1);
     var url = '';
     try { url = piece.toDataURL('image/png'); } catch (e) { url = ''; }
-    if (S.thumbCache.size > THUMB_CACHE_MAX) S.thumbCache.clear();
+    if (S.thumbCache.size > INK_THUMB_CACHE_MAX) S.thumbCache.clear();
     if (url) S.thumbCache.set(key, url);
     return url;
   }
@@ -1342,10 +1342,10 @@ export function createInkEngine(opts){
       if (t === 'stamp' && !S.stampId && S.stampDefs.length) S.stampId = S.stampDefs[0].id;
       applyCursor();
     },
-    setTone: function(tone){ S.tone = normalizeTone(tone); },
-    setColor: function(i){ S.color = normalizeColorIndex(i, palette.length, 0); },
-    setSize: function(v){ S.size = normalizeSize(v); },
-    setRotation: function(deg){ S.rotation = normalizeRotation(deg); },
+    setTone: function(tone){ S.tone = inkNormalizeTone(tone); },
+    setColor: function(i){ S.color = inkNormalizeColorIndex(i, palette.length, 0); },
+    setSize: function(v){ S.size = inkNormalizeSize(v); },
+    setRotation: function(deg){ S.rotation = inkNormalizeRotation(deg); },
     setStamp: function(id){
       if (id == null || id === ''){ S.stampId = null; return; }
       S.stampId = String(id);
@@ -1462,7 +1462,7 @@ export function createInkEngine(opts){
 
   applyCursor();
   applySize();
-  S.perf.initMs = +(nowMs() - tCreate).toFixed(2);
+  S.perf.initMs = +(inkNowMs() - tCreate).toFixed(2);
   bootMasks();
 
   return engine;
@@ -1474,20 +1474,20 @@ export function createInkEngine(opts){
  *   node --test 通过 createInkEngine.pure 取用，不依赖任何 DOM。
  * ============================================================ */
 createInkEngine.pure = {
-  clamp: clamp,
-  hexToRgb: hexToRgb,
-  rgbCss: rgbCss,
-  rgbLum: rgbLum,
-  colorWeight: colorWeight,
-  normalizePalette: normalizePalette,
-  TONES: TONES,
-  normalizeTone: normalizeTone,
-  toneParams: toneParams,
-  normalizeSize: normalizeSize,
-  normalizeRotation: normalizeRotation,
-  normalizeColorIndex: normalizeColorIndex,
-  coordsToNormalized: coordsToNormalized,
-  brushSteps: brushSteps,
-  createHistory: createHistory,
-  mulberry32: mulberry32,
+  clamp: inkClamp,
+  hexToRgb: inkHexToRgb,
+  rgbCss: inkRgbCss,
+  rgbLum: inkRgbLum,
+  colorWeight: inkColorWeight,
+  normalizePalette: inkNormalizePalette,
+  TONES: INK_TONES,
+  normalizeTone: inkNormalizeTone,
+  toneParams: inkToneParams,
+  normalizeSize: inkNormalizeSize,
+  normalizeRotation: inkNormalizeRotation,
+  normalizeColorIndex: inkNormalizeColorIndex,
+  coordsToNormalized: inkCoordsToNormalized,
+  brushSteps: inkBrushSteps,
+  createHistory: inkCreateHistory,
+  mulberry32: inkMulberry32,
 };

@@ -3,7 +3,7 @@
 // 本机馆藏写 localStorage（最多 6 条，超了丢最旧）；保存失败静默降级。
 
 import { CONTENT } from '../content/content.js';
-import { loadLocalGallery, saveLocalGallery } from './state.js';
+import { isClientId, loadLocalGallery, saveLocalGallery } from './state.js';
 
 export const api = { mode: 'local', health: null, checked: false };
 
@@ -246,4 +246,98 @@ export function buildPayload(session, image, mood) {
     image,
     mood: mood || session.post.mood
   };
+}
+
+
+// ---------- v2 云端报告（server 模式；local 模式一律返回 null/false，不抛） ----------
+
+let clientIdValue = null;
+
+export function setClientId(id) {
+  clientIdValue = isClientId(id) ? id : null;
+  return clientIdValue;
+}
+
+export function getClientId() {
+  return clientIdValue;
+}
+
+function reportHeaders(extra) {
+  const headers = Object.assign(
+    { Accept: 'application/json', 'Content-Type': 'application/json' },
+    extra || {}
+  );
+  if (clientIdValue) headers['X-Client-Id'] = clientIdValue;
+  return headers;
+}
+
+async function requireServer() {
+  await ensureApiMode();
+  return api.mode === 'server';
+}
+
+// POST /api/reports → {id, stored, report} | null
+export async function saveReportRemote(input) {
+  if (!(await requireServer())) return null;
+  const source = input && typeof input === 'object' ? input : {};
+  const body = {
+    kind: source.kind,
+    payload: source.payload || {},
+    consent: {
+      store: Boolean(source.consent && source.consent.store),
+      research: Boolean(source.consent && source.consent.research)
+    },
+    generatedAt: source.generatedAt || undefined,
+    note: typeof source.note === 'string' ? source.note : undefined
+  };
+  if (clientIdValue) body.clientId = clientIdValue;
+  try {
+    const result = await fetchJson('api/reports', { method: 'POST', headers: reportHeaders(), body: JSON.stringify(body) }, 15000);
+    if (result.response && (result.response.ok || result.response.status === 201) && result.data) {
+      return { id: result.data.id || null, stored: result.data.stored !== false, report: result.data.report || null };
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
+// GET /api/reports?limit → [{...reportSummary}]（失败/本机 → []）
+export async function listReportsRemote(limit) {
+  if (!(await requireServer())) return [];
+  const size = Math.max(1, Math.min(20, Math.round(Number(limit) || 20)));
+  try {
+    const result = await fetchJson('api/reports?limit=' + size, { headers: reportHeaders(), cache: 'no-store' }, 6000);
+    if (result.response && result.response.ok && result.data) {
+      const items = Array.isArray(result.data.items) ? result.data.items : [];
+      return items;
+    }
+    return [];
+  } catch (err) {
+    return [];
+  }
+}
+
+// GET /api/reports/:id → report | null
+export async function getReportRemote(id) {
+  if (!(await requireServer()) || typeof id !== 'string' || !id) return null;
+  try {
+    const result = await fetchJson('api/reports/' + encodeURIComponent(id), { headers: reportHeaders(), cache: 'no-store' }, 6000);
+    if (result.response && result.response.ok && result.data) return result.data.report || null;
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
+// DELETE /api/clients/me → {deleted:{reports,scrolls}} | null
+export async function deleteRemoteData() {
+  if (!(await requireServer())) return null;
+  try {
+    const result = await fetchJson('api/clients/me', { method: 'DELETE', headers: reportHeaders() }, 8000);
+    if (result.response && result.response.ok && result.data) return result.data;
+    return null;
+  } catch (err) {
+    return null;
+  }
 }

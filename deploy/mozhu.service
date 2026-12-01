@@ -1,0 +1,65 @@
+# 墨馆 v2 · systemd 服务单元（单机部署，非 Docker 时使用）
+# 安装：
+#   sudo cp deploy/mozhu.service /etc/systemd/system/mozhu.service
+#   sudo mkdir -p /etc/mozhu && sudo cp .env.example /etc/mozhu/mozhu.env   # 再按生产值修改
+#   sudo useradd --system --home /opt/ink-museum --shell /usr/sbin/nologin mozhu
+#   sudo mkdir -p /opt/ink-museum /var/lib/mozhu && sudo chown -R mozhu:mozhu /opt/ink-museum /var/lib/mozhu
+#   sudo systemctl daemon-reload && sudo systemctl enable --now mozhu
+#   sudo systemctl status mozhu && curl -fsS http://127.0.0.1:8790/api/health
+# 详见 docs/DEPLOY.md §3。
+[Unit]
+Description=墨馆 Mozhu backend (ink-museum v2)
+Documentation=file:///opt/ink-museum/docs/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mozhu
+Group=mozhu
+WorkingDirectory=/opt/ink-museum
+
+# 环境变量：生产值放这里（不要提交到仓库）；DATA_DIR 可在文件中覆盖
+EnvironmentFile=-/etc/mozhu/mozhu.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8790
+Environment=DATA_DIR=/var/lib/mozhu
+Environment=PUBLIC_DIR=/opt/ink-museum
+Environment=TRUST_PROXY=1
+
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# 数据目录（systemd 负责创建 /var/lib/mozhu 并授权）
+StateDirectory=mozhu
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/mozhu
+
+# 安全加固（如与部署环境冲突可逐条收敛）
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# 日志走 journald
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

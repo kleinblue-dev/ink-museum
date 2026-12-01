@@ -1,24 +1,42 @@
-// main.js — 启动：读 content → 探测 api.mode → 恢复 session → 渲染当前 step；
-// 再加全局角标（馆藏 / 关于）、#gallery #about 深链、?fresh=1 重开、刷新恢复提示。
+// main.js — v2 启动：读 content → 探测 api.mode → 恢复 session（v1→v2 迁移）→ 渲染当前 step；
+// 全局角标（馆藏 / 关于 / 声）、墨侍浮动入口、新手教程、首页次入口（心迹 / 记录）、
+// hash 路由（#screening #report/<id> #history #settings #agent #gallery #about #tutorial）、
+// ?fresh=1 重开、?tutorial=1 强制教程、刷新恢复提示。
+// 子模块（frontend-report / agent）一律静态 import（打包器禁止动态 import）。
 
 import { CONTENT } from '../content/content.js';
-import { ensureApiMode } from './api.js';
-import { createBackdrop } from './scenes.js';
-import { createJourney } from './journey.js';
+import { AGENT } from '../content/agent.js';
+import { EMOTIONS } from '../content/emotions.js';
+import { REPORT, SCREENING_UI } from '../content/report.js';
+import { currentApiMode, deleteRemoteData, ensureApiMode, getReportRemote, listReportsRemote, saveReportRemote, setClientId } from './api.js';
+import { openAgent } from './agent-ui.js';
+import { createAudioPlayer } from './audio.js';
 import { openGallery } from './gallery.js';
-import { clearAll, clearSession, loadRawSession, migrateSession, resolveStorage, saveSession } from './state.js';
-import { announce, button, closeTopOverlay, el, hasOverlay, openOverlay, qs, toast } from './ui.js';
+import { openHistory } from './history.js';
+import { createJourney } from './journey.js';
+import { openTutorial, shouldOpenTutorial } from './onboarding.js';
+import { openReport } from './report-ui.js';
+import { openScreening } from './screening.js';
+import { openSettings } from './settings.js';
+import { createBackdrop } from './scenes.js';
+import { SCHEMA_VERSION, clearAll, clearSession, findReport, loadRawSession, loadReports, markTutorialDone, migrateSession, resolveStorage, saveReport, saveSession } from './state.js';
+import { announce, button, closeTopOverlay, el, hasOverlay, openOverlay, parseRoute, qs, toast } from './ui.js';
 
 const storage = resolveStorage();
 const pageParams = new URLSearchParams(window.location.search);
 
+// content 已补字段（Lead 2026-12-01）：ui.settings / SCREENING_UI.reportMissing；这里只留极短兜底防旧 content。
+const SETTINGS_LABEL = (CONTENT.ui && CONTENT.ui.settings) || '设置';
+const REPORT_MISSING_TEXT = SCREENING_UI.reportMissing || '这份报告不在这台设备上。';
+
 const migrateEnv = {
   sceneIds: (CONTENT.scenes || []).map((scene) => scene.id),
   moodKeys: ((CONTENT.post && CONTENT.post.moods) || []).map((mood) => mood.key),
-  answerKeys: ((CONTENT.line && CONTENT.line.replies) || []).map((reply) => reply.key)
+  answerKeys: ((CONTENT.line && CONTENT.line.replies) || []).map((reply) => reply.key),
+  emotionIds: EMOTIONS.map((emotion) => emotion.id)
 };
 
-// ?fresh=1：只清会话，重开一程；保留本机馆藏。
+// ?fresh=1：只清会话，重开一程；保留本机馆藏与报告。
 if (pageParams.get('fresh') === '1') {
   clearSession(storage);
   pageParams.delete('fresh');
@@ -37,6 +55,7 @@ if (pageParams.get('fresh') === '1') {
 const rawSession = loadRawSession(storage);
 const restored = migrateSession(rawSession, migrateEnv);
 const session = restored.session;
+setClientId(session.clientId);
 if (restored.note === 'reset' && rawSession) clearSession(storage);
 
 // 静态 title/meta 已写死中文；运行时再与 content 对齐。
@@ -52,19 +71,56 @@ if (descriptionMeta) {
 }
 
 const backdrop = createBackdrop(qs('#backdrop'));
-const journey = createJourney({
-  stage: qs('#stage'),
-  backdrop,
-  session,
-  onChange(next) {
-    saveSession(storage, next);
+
+// ---------- 声音（默认关；点开才播；文件缺失静默隐藏） ----------
+
+const audio = createAudioPlayer({
+  storage,
+  onStateChange(state) {
+    syncSoundButton(state);
   }
 });
 
-// ---------- 浮层：馆藏 / 关于 ----------
+let soundButton = null;
 
-function clearHash(kind) {
-  if (window.location.hash === '#' + kind) {
+function syncSoundButton(state) {
+  if (!soundButton) return;
+  const current = state || audio.getState();
+  soundButton.textContent = current.enabled ? (CONTENT.museum.soundOn || '') : (CONTENT.museum.soundOff || '');
+  soundButton.setAttribute('aria-pressed', current.enabled ? 'true' : 'false');
+  soundButton.dataset.state = current.enabled ? (current.playing ? 'playing' : 'paused') : 'off';
+  soundButton.hidden = current.available === false;
+}
+
+// ---------- 旅程 ----------
+
+const journey = createJourney({
+  stage: qs('#stage'),
+  backdrop,
+  storage,
+  session,
+  onChange(next) {
+    saveSession(storage, next);
+  },
+  onOpenReport(report, opts) {
+    ctx.openReport(report, opts);
+  },
+  onOpenScreening() {
+    goRoute('screening');
+  },
+  onOpenHistory() {
+    goRoute('history');
+  },
+  onReplayTutorial() {
+    openTutorialView(true);
+  }
+});
+
+// ---------- 路由与浮层 ----------
+
+function clearHashIf(name) {
+  const current = (window.location.hash || '').replace('#', '');
+  if (current === name || current.indexOf(name + '/') === 0) {
     try {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     } catch (err) {
@@ -73,14 +129,248 @@ function clearHash(kind) {
   }
 }
 
+function goRoute(name) {
+  if (!name) return;
+  const target = '#' + name;
+  if (window.location.hash === target) {
+    runRoute(parseRoute(target));
+    return;
+  }
+  window.location.hash = target;
+}
+
 function openGalleryView() {
-  if (hasOverlay()) return;
   openGallery(storage, {
     onClose() {
-      clearHash('gallery');
+      clearHashIf('gallery');
     }
   });
 }
+
+function openScreeningView() {
+  openScreening(ctx);
+}
+
+function openHistoryView() {
+  openHistory(ctx);
+}
+
+function openSettingsView() {
+  openSettings(ctx);
+}
+
+function openAgentView() {
+  openAgent({
+    mode: () => currentApiMode(),
+    storage,
+    session: journey.getSession(),
+    getAgentContext: () => buildAgentContext()
+  });
+}
+
+async function openReportRoute(id) {
+  const local = findReport(storage, id);
+  if (local) {
+    ctx.openReport(local, {
+      storage,
+      mode: currentApiMode(),
+      history: loadReports(storage)
+    });
+    return;
+  }
+  // 深链兜底：云端报告回源（getReportRemote 内部会 await ensureApiMode，
+  // local 模式/无 API 时自然返回 null；不要在路由早期用 currentApiMode() 判断，
+  // 那会在 health 探测完成前误判成 local —— 实测过这个竞态）。
+  const remote = await getReportRemote(id);
+  if (remote) {
+    saveReport(storage, remote);
+    ctx.openReport(remote, {
+      storage,
+      mode: currentApiMode(),
+      history: loadReports(storage)
+    });
+    return;
+  }
+  toast(REPORT_MISSING_TEXT);
+  clearHashIf('report');
+}
+
+function openTutorialView() {
+  openTutorial({
+    storage,
+    audio,
+    onComplete(info) {
+      markTutorialDone(storage, info.version || SCHEMA_VERSION);
+      const current = journey.getSession();
+      current.tutorialVersion = info.version || SCHEMA_VERSION;
+      saveSession(storage, current);
+      clearHashIf('tutorial');
+      if (journey.getStep() === 'enter') journey.refresh();
+    }
+  });
+}
+
+const ROUTES = {
+  gallery: openGalleryView,
+  about: openAboutView,
+  screening: openScreeningView,
+  history: openHistoryView,
+  settings: openSettingsView,
+  agent: openAgentView,
+  tutorial: openTutorialView,
+  report: null
+};
+
+function runRoute(route) {
+  if (!route || !route.name) {
+    if (hasOverlay()) closeTopOverlay();
+    return;
+  }
+  const open = () => {
+    if (route.name === 'report') {
+      openReportRoute(route.id);
+      return;
+    }
+    const opener = ROUTES[route.name];
+    if (typeof opener === 'function') opener();
+  };
+  if (hasOverlay()) {
+    closeTopOverlay();
+    window.setTimeout(open, 480);
+    return;
+  }
+  open();
+}
+
+// ---------- ctx（SPEC §12：给 report / agent 子模块的只读上下文） ----------
+
+function journeyPayload() {
+  const current = journey.getSession();
+  return {
+    sceneId: current.sceneId,
+    pre: current.pre,
+    post: current.post,
+    emotionPre: current.emotionPre,
+    emotionPost: current.emotionPost,
+    valence: current.valence,
+    sleep: current.sleep,
+    ink: current.ink,
+    lineAnswer: current.line ? current.line.answer : null,
+    mood: current.post ? current.post.mood : null
+  };
+}
+
+function emotionIdOrNull(id) {
+  if (typeof id !== 'string' || !id) return null;
+  for (let i = 0; i < EMOTIONS.length; i += 1) {
+    if (EMOTIONS[i].id === id) return id;
+  }
+  return null;
+}
+
+function buildAgentContext() {
+  const current = journey.getSession();
+  return {
+    step: journey.getStep(),
+    emotion: current.emotionPre,
+    reportId: current.reportId
+  };
+}
+
+const ctx = {
+  storage,
+  mode() {
+    return currentApiMode();
+  },
+  content: CONTENT,
+  closeOverlay() {
+    closeTopOverlay();
+  },
+  toast,
+  announce,
+  openReport(report, opts) {
+    return openReport(ctx, report, Object.assign({ storage, mode: currentApiMode(), history: loadReports(storage) }, opts || {}));
+  },
+  openAgent() {
+    openAgentView();
+  },
+  openScreening() {
+    openScreeningView();
+  },
+  startJourney() {
+    const current = journey.getSession();
+    if (current.step === 'reveal') journey.resetAllState();
+    else journey.refresh();
+  },
+  replayTutorial() {
+    openTutorialView(true);
+  },
+  audio,
+  get session() {
+    return journey.getSession();
+  },
+  async saveReport(report, payload, consent) {
+    if (currentApiMode() !== 'server' || !report) return null;
+    const kind = report.kind === 'screening' ? 'screening' : 'journey';
+    const body = payload || (kind === 'journey' ? journeyPayload() : null);
+    if (!body) return null;
+    const options = consent && typeof consent === 'object' ? consent : {};
+    // screening 报告可带 emotion（后端可选；值必须是六状态 id）
+    if (kind === 'screening' && body && !body.emotion) {
+      const current = journey.getSession();
+      const pre = emotionIdOrNull(current.emotionPre);
+      const post = emotionIdOrNull(current.emotionPost) || pre;
+      if (pre) body.emotion = { pre, post };
+    }
+    const result = await saveReportRemote({
+      kind,
+      payload: body,
+      consent: { store: options.store !== false, research: Boolean(options.research) },
+      generatedAt: report.generatedAt
+    });
+    if (result && result.report) saveReport(storage, result.report);
+    return result ? { ok: true, id: result.id || null, stored: result.stored !== false } : null;
+  },
+  saveReportRemote(input) {
+    return saveReportRemote(input);
+  },
+  listServerReports(limit) {
+    return listReportsRemote(limit);
+  },
+  getServerReport(id) {
+    return getReportRemote(id);
+  },
+  deleteServerData() {
+    return deleteRemoteData();
+  }
+};
+
+// ---------- 角标导航 ----------
+
+const chromeNav = qs('#chrome-nav');
+if (chromeNav) {
+  const galleryButton = button(CONTENT.museum.museumLabel || '', { class: 'corner-btn' });
+  galleryButton.addEventListener('click', () => goRoute('gallery'));
+  const aboutButton = button(CONTENT.museum.aboutLabel || '', { class: 'corner-btn' });
+  aboutButton.addEventListener('click', () => goRoute('about'));
+  soundButton = button(CONTENT.museum.soundOff || '', { class: 'corner-btn corner-btn--sound' });
+  soundButton.setAttribute('aria-pressed', 'false');
+  soundButton.setAttribute('aria-label', CONTENT.ui && CONTENT.ui.audio ? CONTENT.ui.audio : '');
+  soundButton.addEventListener('click', () => {
+    audio.toggle();
+  });
+  chromeNav.appendChild(galleryButton);
+  chromeNav.appendChild(aboutButton);
+  chromeNav.appendChild(soundButton);
+  syncSoundButton();
+}
+
+// 墨侍浮动入口（首页与各步都在；落墨页隐藏，避免挡画布）
+const agentFab = button(AGENT.name || '墨侍', { class: 'agent-fab', ariaLabel: AGENT.name || '墨侍' });
+agentFab.addEventListener('click', () => goRoute('agent'));
+document.body.appendChild(agentFab);
+
+// ---------- 关于 ----------
 
 function addAboutSection(parent, title, text) {
   if (!text) return;
@@ -98,7 +388,6 @@ function buildAboutBody() {
 
   addAboutSection(wrap, '', ethics.long || '');
   addAboutSection(wrap, CONTENT.museum.title || '', about.what || '');
-  addAboutSection(wrap, about.how ? about.prevTitle || '' : '', '');
 
   const prevItems = Array.isArray(about.prev) ? about.prev : [];
   if (prevItems.length) {
@@ -149,6 +438,28 @@ function buildAboutBody() {
 
   const foot = el('div', { class: 'about-foot' });
   const footGroup = el('div', { class: 'about-foot-group' });
+
+  const tutorialButton = button(about.tutorialReplay || CONTENT.ui.tutorial || '', { class: 'about-clear' });
+  tutorialButton.addEventListener('click', () => {
+    closeTopOverlay();
+    window.setTimeout(() => openTutorialView(true), 480);
+  });
+  footGroup.appendChild(tutorialButton);
+
+  const historyButton = button(CONTENT.museum.history || '', { class: 'about-clear' });
+  historyButton.addEventListener('click', () => {
+    closeTopOverlay();
+    window.setTimeout(() => goRoute('history'), 480);
+  });
+  footGroup.appendChild(historyButton);
+
+  const settingsButton = button(SETTINGS_LABEL, { class: 'about-clear' });
+  settingsButton.addEventListener('click', () => {
+    closeTopOverlay();
+    window.setTimeout(() => goRoute('settings'), 480);
+  });
+  footGroup.appendChild(settingsButton);
+
   const clearButton = button(about.clearLabel || '', { class: 'about-clear' });
   clearButton.addEventListener('click', () => {
     clearAll(storage);
@@ -166,7 +477,6 @@ function buildAboutBody() {
 }
 
 function openAboutView() {
-  if (hasOverlay()) return;
   const about = CONTENT.about || {};
   const panel = el('div', { class: 'overlay-panel about-panel' });
   const head = el('header', { class: 'overlay-head' }, [
@@ -177,27 +487,17 @@ function openAboutView() {
     button(about.close || '', { class: 'overlay-close' })
   ]);
   const closeButton = head.querySelector('.overlay-close');
-  if (closeButton) closeButton.addEventListener('click', () => closeTopOverlay());
+  if (closeButton) {
+    closeButton.addEventListener('click', () => closeTopOverlay());
+  }
   panel.appendChild(head);
   panel.appendChild(buildAboutBody());
   openOverlay(panel, {
     label: about.title || '',
     onClose() {
-      clearHash('about');
+      clearHashIf('about');
     }
   });
-}
-
-// ---------- 角标导航 ----------
-
-const chromeNav = qs('#chrome-nav');
-if (chromeNav) {
-  const galleryButton = button(CONTENT.museum.museumLabel || '', { class: 'corner-btn' });
-  galleryButton.addEventListener('click', openGalleryView);
-  const aboutButton = button(CONTENT.museum.aboutLabel || '', { class: 'corner-btn' });
-  aboutButton.addEventListener('click', openAboutView);
-  chromeNav.appendChild(galleryButton);
-  chromeNav.appendChild(aboutButton);
 }
 
 // ---------- 启动 ----------
@@ -215,25 +515,26 @@ ensureApiMode().then((mode) => {
 });
 
 function handleHashChange() {
-  const hash = (window.location.hash || '').replace('#', '');
-  if (hash === 'gallery') {
-    if (!hasOverlay()) openGalleryView();
-  } else if (hash === 'about') {
-    if (!hasOverlay()) openAboutView();
-  } else if (hasOverlay()) {
-    closeTopOverlay();
-  }
+  runRoute(parseRoute(window.location.hash));
 }
 
-const initialHash = (window.location.hash || '').replace('#', '');
-if (initialHash === 'gallery' || initialHash === 'about') {
+window.addEventListener('hashchange', handleHashChange);
+
+const initialRoute = parseRoute(window.location.hash);
+if (initialRoute.name) {
   window.setTimeout(() => {
-    if (initialHash === 'gallery') openGalleryView();
-    else openAboutView();
+    runRoute(initialRoute);
   }, 80);
 }
-window.addEventListener('hashchange', handleHashChange);
+
+// 新手教程：首次进入自动弹；?tutorial=1 强制；看过的人不阻塞。
+if (shouldOpenTutorial(storage, pageParams)) {
+  window.setTimeout(() => {
+    openTutorialView();
+  }, initialRoute.name ? 900 : 420);
+}
 
 window.addEventListener('pagehide', () => {
   saveSession(storage, journey.getSession());
+  if (typeof audio.destroy === 'function') audio.destroy();
 });

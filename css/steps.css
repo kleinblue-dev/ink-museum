@@ -292,9 +292,9 @@
 
 .scene-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(12px, 2.6vw, 30px);
-  width: min(1120px, 100%);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 2.8vw, 34px);
+  width: min(1000px, 100%);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1174,4 +1174,297 @@
   .reveal-frame {
     max-height: 42vh;
   }
+}
+/* ============ v2：首页次入口（心迹 / 记录 / 教程） ============ */
+
+.enter-secondary {
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 3.4vw, 34px);
+  margin-top: clamp(6px, 1.4vh, 12px);
+}
+
+.enter-link {
+  min-height: 40px;
+  padding: 4px 2px;
+  color: rgba(244, 237, 222, 0.82);
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: 0.34em;
+  text-indent: 0.17em;
+  border-bottom: 1px solid rgba(244, 237, 222, 0.26);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+  transition:
+    color var(--dur-quick) var(--ease-ink),
+    border-color var(--dur-quick) var(--ease-ink);
+}
+
+.enter-link:hover {
+  color: #f6efe0;
+  border-bottom-color: rgba(244, 237, 222, 0.58);
+}
+
+.enter-link--checkup {
+  border-bottom-color: rgba(191, 87, 67, 0.6);
+}
+
+.screen--enter .enter-foot {
+  pointer-events: none;
+}
+
+.screen--enter .enter-foot > * {
+  pointer-events: none;
+}
+
+.enter-foot .enter-tutorial {
+  pointer-events: auto;
+  min-height: 34px;
+  padding: 2px 0;
+  color: rgba(232, 224, 207, 0.62);
+  font-family: var(--serif);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  border-bottom: 1px dashed rgba(232, 224, 207, 0.28);
+}
+
+.enter-foot .enter-tutorial:hover {
+  color: var(--ink-paper);
+  border-bottom-color: var(--ink-line-strong);
+}
+
+@media (max-width: 560px) {
+  .screen--enter .enter-foot {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .enter-foot .enter-tutorial {
+    align-self: center;
+  }
+}
+
+/* ============ v2：mood 心境 ============ */
+
+.screen--mood {
+  gap: clamp(20px, 4.4vh, 44px);
+}
+
+.mood-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 2vh, 18px);
+  text-align: center;
+}
+
+.mood-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(16px, 3.4vh, 34px);
+  width: min(680px, 100%);
+}
+
+.mood-rows {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 3.6vh, 34px);
+  width: 100%;
+}
+
+.mood-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.6vh, 14px);
+}
+
+.mood-row-label {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+  letter-spacing: 0.3em;
+  text-indent: 0.15em;
+}
+
+.mood-row-options {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.4vw, 20px);
+}
+
+.mood-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(58px, 8.6vw, 76px);
+  height: clamp(58px, 8.6vw, 76px);
+  color: var(--ink-paper-2);
+  font-size: clamp(17px, 2vw, 21px);
+  letter-spacing: 0.18em;
+  text-indent: 0.09em;
+  border: 1px solid var(--ink-line);
+  border-radius: 2px;
+  background: rgba(20, 17, 13, 0.34);
+  transition:
+    color var(--dur-quick) var(--ease-ink),
+    border-color var(--dur-quick) var(--ease-ink),
+    background var(--dur-quick) var(--ease-ink),
+    transform var(--dur-quick) var(--ease-ink);
+}
+
+.mood-choice:hover {
+  color: var(--ink-paper);
+  border-color: var(--ink-line-strong);
+}
+
+.mood-choice:active {
+  transform: translateY(1px);
+}
+
+.mood-choice[aria-pressed="true"] {
+  color: var(--ink-paper);
+  border-color: var(--seal);
+  background: rgba(158, 59, 46, 0.18);
+  box-shadow: inset 0 -2px 0 var(--seal);
+}
+
+.mood-reco {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  min-height: 2.2em;
+  padding: 10px 16px;
+  border: 1px solid var(--ink-line);
+  border-radius: 2px;
+  background: rgba(12, 10, 8, 0.42);
+}
+
+.mood-reco[hidden] {
+  display: none;
+}
+
+.mood-reco-badge {
+  padding: 1px 7px 2px;
+  color: #efe5d1;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-indent: 0.09em;
+  background: var(--seal);
+  border-radius: 1px;
+}
+
+.mood-reco-name {
+  color: var(--ink-paper);
+  font-size: clamp(16px, 1.8vw, 19px);
+  letter-spacing: 0.26em;
+  text-indent: 0.13em;
+}
+
+.mood-reco-tone {
+  color: var(--tone-accent, var(--ink-faint));
+  font-size: 11px;
+  letter-spacing: 0.2em;
+}
+
+.mood-reco-line {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.9;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
+@media (max-height: 640px) {
+  .mood-step {
+    gap: 12px;
+  }
+
+  .mood-rows {
+    gap: 12px;
+  }
+
+  .mood-choice {
+    width: 50px;
+    height: 50px;
+    font-size: 16px;
+  }
+}
+
+/* ============ v2：scene 推荐标 ============ */
+
+.scene-rec {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 7px 3px;
+  color: #efe5d1;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-indent: 0.08em;
+  background: var(--seal);
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.9);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.scene-card.is-recommended .scene-frame {
+  box-shadow:
+    0 20px 44px -26px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 1px rgba(232, 224, 207, 0.24),
+    0 0 0 1px var(--seal-dim);
+}
+
+.scene-card.is-recommended .scene-frame::after {
+  opacity: 1;
+  background: linear-gradient(to top, rgba(8, 7, 5, 0.3), transparent 56%);
+}
+
+/* ============ v2：reveal 报告入口 ============ */
+
+.reveal-more {
+  margin-top: clamp(2px, 1vh, 8px);
+  gap: clamp(14px, 3vw, 26px);
+}
+
+.reveal-journey {
+  color: var(--ink-paper-2);
+}
+
+.reveal-screening {
+  color: var(--seal-bright);
+  border-bottom-color: var(--seal-dim);
+}
+
+.reveal-screening-hint {
+  margin-top: -4px;
+  color: var(--ink-faint);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  white-space: normal;
+  text-align: center;
+}
+/* mood 屏：画作上压一层极淡墨晕，保证三选一的字始终读得清 */
+.screen--mood::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(58% 52% at 50% 52%, rgba(8, 7, 5, 0.62) 0%, rgba(8, 7, 5, 0.34) 52%, rgba(8, 7, 5, 0) 78%);
+}
+
+.screen--mood .screen-head,
+.screen--mood .mood-step,
+.screen--mood > .btn,
+.screen--mood .screen-back {
+  position: relative;
+  z-index: 1;
 }

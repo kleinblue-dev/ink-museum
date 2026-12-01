@@ -93,7 +93,8 @@ test('POST 合法画卷 → 201，并能在详情/列表/图片/统计/落盘记
   assert.equal(records[0].schemaVersion, payload.schemaVersion);
   assert.equal(records[0].contentVersion, CONTENT.version);
   assert.equal(records[0].createdAt, save.body.createdAt);
-  assert.equal(records[0].clientId, payload.clientId);
+  assert.match(records[0].clientHash, /^[0-9a-f]{32}$/, '数据库应只存 client_hash（32 hex）');
+  assert.equal(JSON.stringify(records[0]).includes(payload.clientId), false, '数据库不得存原始 clientId');
   assert.equal(records[0].image.type, 'webp');
   assert.equal(records[0].image.bytes, makeWebpBytes(256).length);
 });
