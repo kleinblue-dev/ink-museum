@@ -79,6 +79,8 @@ export async function openTracked(state, label, baseURL, contextOptions = {}) {
     ...contextOptions,
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(30000);
   const collector = createCollector(page, { allowedOrigins: allowedOriginsFor(baseURL) });
   const entry = { label, context, page, collector, baseURL };
   state.pages.push(entry);

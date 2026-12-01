@@ -56,6 +56,7 @@ function parseArgs(argv) {
     else if (key === 'keep') args.keep = true;
     else if (key === 'strict') args.strict = true;
     else if (key === 'quick') args.quick = true;
+    else if (key === 'only') args.only = takeValue();
     else if (key === 'help') args.help = true;
     else { args.help = true; console.error('未知参数: ' + a); }
   }

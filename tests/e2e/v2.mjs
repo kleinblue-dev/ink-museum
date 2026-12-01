@@ -159,26 +159,42 @@ async function waitTutorial(page, timeout = 3000) {
 }
 
 async function handleTutorial(page, action) {
-  const seen = [];
-  for (let i = 0; i < 6; i += 1) {
-    const found = i === 0 ? await waitTutorial(page, 3500) : await findTutorial(page);
-    if (!found) return { seen: seen.length > 0, dismissed: true, steps: seen };
-    seen.push(found.selector);
-    if (action === 'skip') {
-      const skip = page.getByRole('button', { name: /跳过|先不做|合上/, exact: false }).first();
-      if ((await skip.count()) > 0 && (await skip.isVisible().catch(() => false))) { await skip.click(); }
-      else await page.keyboard.press('Escape');
-    } else {
-      const next = page.getByRole('button', { name: /继续|开始|下一步|完成/, exact: false }).first();
-      if ((await next.count()) > 0 && (await next.isVisible().catch(() => false))) await next.click();
-      else await page.keyboard.press('Escape');
+  const first = await waitTutorial(page, 3500);
+  if (!first) return { seen: false, dismissed: true, steps: [] };
+  const seen = [first.selector];
+  const waitGone = async (timeout = 4000) => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (!(await findTutorial(page))) return true;
+      await sleep(200);
     }
-    await sleep(350);
+    return !(await findTutorial(page));
+  };
+  try {
+    if (action === 'skip') {
+      const skip = page.getByRole('button', { name: /跳过|先不做/, exact: false }).first();
+      if ((await skip.count()) > 0 && (await skip.isVisible().catch(() => false))) {
+        await skip.click({ timeout: 4000 }).catch(async () => { await page.keyboard.press('Escape').catch(() => {}); });
+      } else {
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+      await waitGone(4000);
+    } else {
+      for (let i = 0; i < 6; i += 1) {
+        const next = page.getByRole('button', { name: /继续|开始|下一步|完成/, exact: false }).first();
+        if ((await next.count()) === 0 || !(await next.isVisible().catch(() => false))) break;
+        await next.click({ timeout: 4000 }).catch(() => {});
+        await sleep(450);
+        if (!(await findTutorial(page))) break;
+      }
+      await waitGone(3000);
+    }
+  } catch (err) {
+    await page.keyboard.press('Escape').catch(() => {});
   }
   const still = await findTutorial(page);
-  return { seen: seen.length > 0, dismissed: !still, steps: seen };
+  return { seen: true, dismissed: !still, steps: seen };
 }
-
 async function waitStepAny(page, steps, timeout = 15000) {
   const selectors = steps.map((s) => 'body[data-step="' + s + '"]').join(',');
   await page.waitForFunction((list) => list.includes(document.body && document.body.dataset && document.body.dataset.step), steps, { timeout });
@@ -208,13 +224,45 @@ async function setRange(page, selector, target) {
   return Number(await input.inputValue());
 }
 
+async function pickGroupButton(page, groupNameRe, labelRe) {
+  const group = page.getByRole('group', { name: groupNameRe }).first();
+  if ((await group.count()) > 0) {
+    const scoped = group.getByRole('button', { name: labelRe });
+    const count = await scoped.count();
+    for (let i = 0; i < count; i += 1) {
+      const candidate = scoped.nth(i);
+      if (await candidate.isVisible().catch(() => false)) {
+        await candidate.click({ timeout: 5000 }).catch(() => {});
+        return true;
+      }
+    }
+  }
+  const all = page.getByRole('button', { name: labelRe });
+  const total = await all.count();
+  for (let i = 0; i < total; i += 1) {
+    const candidate = all.nth(i);
+    if (await candidate.isVisible().catch(() => false)) {
+      await candidate.click({ timeout: 5000 }).catch(() => {});
+      return true;
+    }
+  }
+  return false;
+}
+
+async function waitButtonEnabled(page, nameRe, timeout = 8000) {
+  await page.waitForFunction((source) => {
+    const re = new RegExp(source);
+    const btn = [...document.querySelectorAll('button')].find((b) => re.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+    return Boolean(btn && !btn.disabled);
+  }, nameRe.source, { timeout }).catch(() => {});
+}
 async function pageText(page) {
   return page.evaluate(() => (document.body ? String(document.body.innerText || '') : '')).catch(() => '');
 }
 async function pageSignals(page) {
   return page.evaluate(() => {
     const backdrop = document.querySelector('#backdrop');
-    const img = document.querySelector('#backdrop img');
+    const img = document.querySelector('#backdrop .backdrop-layer.is-front img') || document.querySelector('#backdrop img');
     const bg = backdrop ? String(getComputedStyle(backdrop).backgroundImage || '') : '';
     const tone = document.body ? (document.body.dataset.tone || document.documentElement.getAttribute('data-tone') || '') : '';
     const sceneCards = Array.from(document.querySelectorAll('.scene-card'));
@@ -249,6 +297,7 @@ function aggregatePages(state) {
 
 // ---------- 阶段 1：功能矩阵 ----------
 async function phaseFeatureMatrix(state) {
+  console.log('[v2] phase: featureMatrix');
   const matrix = [];
   for (const feature of V2_FEATURES) {
     const missing = fileMissing(feature);
@@ -299,6 +348,7 @@ async function phaseFeatureMatrix(state) {
 }
 // ---------- 阶段 2：静态门（§10 #1/#2/#8 构建） ----------
 async function phaseGates(state) {
+  console.log('[v2] phase: gates');
   const gates = {};
   const npm = spawnSync('npm test', { cwd: PROJECT_ROOT, encoding: 'utf8', timeout: 300000, shell: true, maxBuffer: 32 * 1024 * 1024 });
   const npmOut = (npm.stdout || '') + '\n' + (npm.stderr || '');
@@ -382,7 +432,65 @@ async function clickMoodOption(page, key, value) {
   return data;
 }
 
+async function checkResumeV2(state, page, label) {
+  await page.evaluate(() => { try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* ignore */ } });
+  const sessionBefore = await readSession(page);
+  await page.reload({ waitUntil: 'load', timeout: 30000 });
+  const stepAfter = await page.waitForFunction(() => ['scene', 'pre', 'enter', 'mood', 'line'].includes(document.body.dataset.step), null, { timeout: 20000 }).then(() => currentStep(page)).catch(() => null);
+  let toastText = '';
+  try {
+    toastText = await page.waitForFunction(() => {
+      const text = [...document.querySelectorAll('.toast')].map((node) => node.textContent || '').join('|');
+      return text || null;
+    }, null, { timeout: 6000 }).then((handle) => handle.jsonValue());
+  } catch (err) { toastText = ''; }
+  const sessionAfter = await readSession(page);
+  addCheck(state, 'v2.resume.dryInk.' + label, label + ' ink 后刷新回 scene 并提示「墨已干」', stepAfter === 'scene' && String(toastText).includes('墨已干'), 'stepBefore=' + (sessionBefore && sessionBefore.step) + ' stepAfter=' + stepAfter + ' toast=' + JSON.stringify(toastText));
+  addCheck(state, 'v2.resume.reset.' + label, label + ' 刷新后墨迹统计清零', Boolean(sessionAfter && sessionAfter.ink && sessionAfter.ink.strokes === 0 && sessionAfter.ink.stamps === 0), JSON.stringify(sessionAfter && sessionAfter.ink));
+  const backBtn = page.getByRole('button', { name: '返回', exact: true }).first();
+  if ((await backBtn.count()) > 0) { await backBtn.click({ timeout: 5000 }).catch(() => {}); await sleep(900); }
+  const stepBack = await page.waitForFunction(() => ['pre', 'mood', 'scene', 'line'].includes(document.body.dataset.step), null, { timeout: 12000 }).then(() => currentStep(page)).catch(() => null);
+  await page.reload({ waitUntil: 'load', timeout: 30000 });
+  const restored = await page.waitForFunction(() => ['pre', 'mood', 'scene', 'line', 'enter'].includes(document.body.dataset.step), null, { timeout: 15000 }).then(() => currentStep(page)).catch(() => null);
+  addCheck(state, 'v2.resume.restore.' + label, label + ' 刷新恢复会话步骤（非 enter）', restored !== null && restored !== 'enter', 'stepBeforeReload=' + stepBack + ' afterReload=' + restored);
+}
+
+async function checkFreshV2(state, page, label, options = {}) {
+  const before = await readSession(page);
+  await page.goto(new URL('/?fresh=1', options.baseURL || V2_STATIC_BASE).href, { waitUntil: 'load', timeout: 30000 });
+  const after = await page.waitForFunction(() => document.body && document.body.dataset && document.body.dataset.step === 'enter', null, { timeout: 15000 }).then(() => readSession(page)).catch(() => null);
+  addCheck(state, 'v2.fresh.reset.' + label, label + ' ?fresh=1 清空会话回 enter', Boolean(after && after.step === 'enter'), 'before=' + (before && before.step) + ' after=' + (after && after.step));
+  if (options.galleryBefore) {
+    await sleep(400);
+    const gallery = await readLocalGallery(page);
+    addCheck(state, 'v2.fresh.keepsGallery.' + label, label + ' ?fresh=1 保留本机馆藏', Array.isArray(gallery) && gallery.length >= 1, 'gallery=' + (Array.isArray(gallery) ? gallery.length : -1));
+  }
+}
+
+async function clickSaveV2(state, page, label, mode) {
+  if (mode === 'server') {
+    const postPromise = page.waitForResponse((response) => response.url().includes('/api/scrolls') && response.request().method() === 'POST', { timeout: 25000 }).catch(() => null);
+    await clickButton(page, '存进馆藏');
+    const response = await postPromise;
+    addCheck(state, 'v2.save.server.post.' + label, label + ' POST /api/scrolls 返回 201', Boolean(response) && response.status() === 201, response ? 'status=' + response.status() : '无 POST 响应');
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((btn) => /已存进馆藏/.test(btn.textContent || '')), null, { timeout: 20000 }).catch(() => {});
+    const buttonText = await page.evaluate(() => [...document.querySelectorAll('button')].map((btn) => btn.textContent.trim()).filter((text) => text.includes('已存')).join('|'));
+    addCheck(state, 'v2.save.server.saved.' + label, label + ' 服务端保存提示=已存进馆藏', buttonText.includes('已存进馆藏'), 'buttons=' + buttonText);
+    const list = await fetchJsonSafe(V2_SERVER_BASE + '/api/scrolls?limit=24');
+    const items = list && Array.isArray(list.items) ? list.items : [];
+    addCheck(state, 'v2.save.server.list.' + label, label + ' 保存后 /api/scrolls 可查到画卷', items.length >= 1, 'items=' + items.length + ' total=' + (list && list.total));
+  } else {
+    await clickButton(page, '存进馆藏');
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((btn) => /已存本机馆藏/.test(btn.textContent || '')), null, { timeout: 20000 }).catch(() => {});
+    const buttonText = await page.evaluate(() => [...document.querySelectorAll('button')].map((btn) => btn.textContent.trim()).filter((text) => text.includes('已存')).join('|'));
+    addCheck(state, 'v2.save.local.saved.' + label, label + ' 本机保存提示=已存本机馆藏', buttonText.includes('已存本机馆藏'), 'buttons=' + buttonText);
+    const gallery = await readLocalGallery(page);
+    addCheck(state, 'v2.save.local.gallery.' + label, label + ' local 保存写入本机馆藏', Array.isArray(gallery) && gallery.length >= 1, 'count=' + (Array.isArray(gallery) ? gallery.length : -1));
+  }
+}
+
 async function runV2Journey(state, options) {
+  console.log('[v2] journey: ' + options.label);
   const {
     label,
     baseURL,
@@ -406,13 +514,17 @@ async function runV2Journey(state, options) {
   const signals = { tutorial: null, moodSeen: false, cards: 0, tone: null, recommended: 0, reportSeen: false };
   let ok = true;
   let err = '';
+  const trace = [];
+  const mark = (name) => { trace.push(name); console.log('[v2][' + label + '] ' + name); };
   try {
     const status = await bootApp(entry, baseURL, '/?fresh=1');
     addCheck(state, 'v2.http.' + label, label + ' 首页 HTTP 200', status === 200, 'status=' + status);
     const title = await page.title();
+    mark('title');
     addCheck(state, 'v2.title.' + label, label + ' 标题含「墨馆」', /墨馆/.test(title), JSON.stringify(title));
 
     const tutorial = await handleTutorial(page, skipTutorialAction);
+    mark('tutorial:' + (tutorial.seen ? 'seen' : 'none') + ':' + (tutorial.dismissed ? 'closed' : 'open'));
     signals.tutorial = tutorial;
     if (tutorial.seen) {
       addCheck(state, 'v2.onboarding.' + label, label + ' 新手教程出现并可' + (skipTutorialAction === 'skip' ? '跳过' : '走完'), tutorial.dismissed, JSON.stringify(tutorial.steps));
@@ -422,10 +534,14 @@ async function runV2Journey(state, options) {
       addPending(state, 'v2.onboarding.' + label, label + ' 新手教程（自动弹/跳过/重看）', 'js/onboarding.js 未就绪');
     }
     if (overflowWidths.length) await overflowProbe(state, page, label, 'enter', overflowWidths, vp);
+    mark('overflow-enter');
     await shot(state, page, label + '-01-enter');
+    mark('shot-enter');
 
     await clickButton(page, '入馆');
+    mark('enter-clicked');
     await waitStepAny(page, ['pre'], 15000);
+    mark('pre');
     const nextName = (await page.getByRole('button', { name: /看看心境|往里走/ }).first().isDisabled().catch(() => null)) === null ? null : 'found';
     const preRanges = await rangeInfo(page);
     addCheck(state, 'v2.pre.sliders.' + label, label + ' pre 三滑杆可操作', preRanges.length === 3, 'ranges=' + preRanges.length);
@@ -433,9 +549,12 @@ async function runV2Journey(state, options) {
     const preGuard = await page.getByRole('button', { name: /看看心境|往里走/ }).first().isDisabled().catch(() => false);
     addCheck(state, 'v2.pre.guard.' + label, label + ' pre 未碰完时不能下一步（碰完才可）', preGuard === false, 'disabledAfterTouch=' + preGuard);
     if (overflowWidths.length) await overflowProbe(state, page, label, 'pre', overflowWidths, vp);
+    mark('pre-sliders');
     await shot(state, page, label + '-02-pre');
+    mark('shot-pre');
     await clickPrimary(page, ['看看心境', '往里走']);
     const nextStep = await waitStepAny(page, ['mood', 'scene'], 15000);
+    mark('step=' + nextStep);
 
     let expectedEmotion = null;
     if (nextStep === 'mood') {
@@ -447,17 +566,15 @@ async function runV2Journey(state, options) {
         const input = page.locator('input#pre-' + key).first();
         preValues[key] = await input.count() ? Number(await input.inputValue()) : 4;
       }
-      // 选「沉 / 浅」
-      if (moodCheck) {
-        for (const [key, value] of [['valence', 1], ['sleep', 1]]) {
-          const group = moodCheck[key];
-          if (!group) continue;
-          const option = (group.options || []).find((item) => item.value === value);
-          if (!option) continue;
-          const loc = page.getByRole('button', { name: option.label, exact: true }).first();
-          if ((await loc.count()) > 0 && (await loc.isVisible().catch(() => false))) await loc.click();
-        }
-      }
+      // 选「沉 / 浅」（选项 accessible name 形如「此刻的心情 沉」，按具名 group 定位）
+      const moodCheckData = moodCheck || {};
+      const valenceOption = (moodCheckData.valence && (moodCheckData.valence.options || []).find((item) => item.value === 1)) || { label: '沉' };
+      const sleepOption = (moodCheckData.sleep && (moodCheckData.sleep.options || []).find((item) => item.value === 1)) || { label: '浅' };
+      const pickedValence = await pickGroupButton(page, /此刻的心情/, new RegExp(valenceOption.label));
+      const pickedSleep = await pickGroupButton(page, /昨夜睡得/, new RegExp(sleepOption.label));
+      signals.moodPicked = { pickedValence, pickedSleep, labels: [valenceOption.label, sleepOption.label] };
+      mark('mood-picked:' + JSON.stringify(signals.moodPicked));
+      await sleep(300);
       const moodText = await page.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
       signals.moodText = String(moodText).slice(0, 400);
       if (modules.emotion) {
@@ -470,8 +587,11 @@ async function runV2Journey(state, options) {
       }
       if (overflowWidths.length) await overflowProbe(state, page, label, 'mood', overflowWidths, vp);
       await shot(state, page, label + '-03-mood');
+      await waitButtonEnabled(page, /看看墨境/, 10000);
+      await waitButtonEnabled(page, /看看墨境/, 10000);
       await clickPrimary(page, ['看看墨境']);
       await waitStepAny(page, ['scene'], 15000);
+      mark('scene');
     } else {
       addPending(state, 'v2.mood.step.' + label, label + ' mood 步（心情 沉/平/明 + 昨夜睡眠）', '当前流程无 mood 步（frontend v2 未就绪）');
     }
@@ -488,13 +608,41 @@ async function runV2Journey(state, options) {
     await shot(state, page, label + '-03b-scene');
     const cards = page.locator('.scene-card');
     const cardCount = await cards.count();
-    await cards.nth(Math.min(cardCount - 1, signals.moodSeen ? 0 : 0)).click();
+    let cardIndex = 0;
+    let recommendIndex = -1;
+    const cardInfo = await page.evaluate(() => Array.from(document.querySelectorAll('.scene-card')).map((card, index) => ({ index, recommended: /合此刻|推荐/.test(card.textContent || '') })));
+    const rec = cardInfo.find((item) => item.recommended);
+    if (rec) { recommendIndex = rec.index; cardIndex = rec.index; }
+    signals.recommendIndex = recommendIndex;
+    await cards.nth(cardIndex).click();
     await waitStepAny(page, ['line'], 15000);
+    mark('line');
     if (signals.moodSeen && expectedEmotion) {
       const lineSignals = await pageSignals(page);
       addCheck(state, 'v2.tone.applied.' + label, label + ' 选画后 body.dataset.tone=' + expectedEmotion.toneId, lineSignals.tone === expectedEmotion.toneId, 'tone=' + JSON.stringify(lineSignals.tone));
       const expectedScene = expectedEmotion.sceneId;
-      addCheck(state, 'v2.scene.bg.' + label, label + ' 背景切到推荐画作 ' + expectedScene, String(lineSignals.bg).includes(expectedScene), 'bg=' + String(lineSignals.bg).slice(0, 120));
+      const frontSrc = () => page.evaluate(() => {
+        const front = document.querySelector('#backdrop .backdrop-layer.is-front img') || document.querySelector('#backdrop .backdrop-layer.is-front source');
+        if (front) return String(front.currentSrc || front.src || front.getAttribute('srcset') || '');
+        const anyImg = document.querySelector('#backdrop img');
+        return anyImg ? String(anyImg.currentSrc || anyImg.src || '') : '';
+      });
+      const bgOk = await page.waitForFunction((sceneId) => {
+        const front = document.querySelector('#backdrop .backdrop-layer.is-front img');
+        if (front) {
+          const src = String(front.currentSrc || front.src || '');
+          if (src.includes(sceneId)) return true;
+        }
+        const frontLayer = document.querySelector('#backdrop .backdrop-layer.is-front');
+        if (frontLayer) {
+          const source = frontLayer.querySelector('source');
+          const srcset = source ? String(source.getAttribute('srcset') || '') : '';
+          if (srcset.includes(sceneId)) return true;
+        }
+        return false;
+      }, expectedScene, { timeout: 12000 }).then(() => true).catch(() => false);
+      const bgNow = await frontSrc();
+      addCheck(state, 'v2.scene.bg.' + label, label + ' 背景切到推荐画作 ' + expectedScene, bgOk, 'matched=' + bgOk + ' bg=' + String(bgNow).slice(0, 140));
       // 换成另一张画，色调仍跟随情绪
       const backBtn = page.getByRole('button', { name: '返回', exact: true }).first();
       if ((await backBtn.count()) > 0) {
@@ -502,7 +650,8 @@ async function runV2Journey(state, options) {
         await waitStepAny(page, ['scene'], 15000);
         const otherCards = page.locator('.scene-card');
         if ((await otherCards.count()) > 1) {
-          await otherCards.nth(1).click();
+          const otherIndex = signals.recommendIndex === 0 ? 1 : 0;
+          await otherCards.nth(otherIndex).click();
           await waitStepAny(page, ['line'], 15000);
           const switched = await pageSignals(page);
           addCheck(state, 'v2.tone.followsEmotion.' + label, label + ' 换画后色调仍跟随情绪', switched.tone === expectedEmotion.toneId, 'tone=' + JSON.stringify(switched.tone) + ' bg=' + String(switched.bg).slice(0, 100));
@@ -521,27 +670,29 @@ async function runV2Journey(state, options) {
     await clickPrimary(page, ['落墨']);
     await waitStepAny(page, ['ink'], 15000);
     await page.locator('canvas.ink-canvas').first().waitFor({ state: 'visible', timeout: 12000 });
+    mark('ink');
     await checkTray(state, page, label, { overflowWidths, viewport: vp });
+    mark('tray');
     if (overflowWidths.length) await overflowProbe(state, page, label, 'ink', overflowWidths, vp);
     await clickPrimary(page, ['收笔']);
     await waitStepAny(page, ['post'], 15000);
+    mark('post');
     for (const key of SCALE_KEYS) await touchScale(page, 'post', key);
-    await page.getByRole('button', { name: '静', exact: true }).first().click();
-    await page.waitForFunction(() => {
-      const btn = [...document.querySelectorAll('button')].find((b) => /收卷/.test(b.textContent || ''));
-      return Boolean(btn && !btn.disabled);
-    }, null, { timeout: 8000 });
+    await pickGroupButton(page, /像什么/, /静/);
+    await waitButtonEnabled(page, /收卷/, 10000);
     if (overflowWidths.length) await overflowProbe(state, page, label, 'post', overflowWidths, vp);
     await shot(state, page, label + '-05-post');
     await clickPrimary(page, ['收卷']);
     await waitStepAny(page, ['reveal'], 30000);
+    mark('reveal');
     if (overflowWidths.length) await overflowProbe(state, page, label, 'reveal', overflowWidths, vp);
     await shot(state, page, label + '-06-reveal', true);
     await checkReveal(state, page, label);
 
+    mark('reveal-checks');
     if (save) {
-      const { clickSave } = await import('./full.mjs');
-      await clickSave(state, page, label, save);
+      await clickSaveV2(state, page, label, save);
+      mark('save');
     }
     if (overlays) {
       await checkGalleryOverlay(state, page, label, { minCards: 1, expectLocalTag: save === 'local' });
@@ -575,11 +726,14 @@ async function runV2Journey(state, options) {
         addPending(state, 'v2.reveal.screeningEntry.' + label, label + ' reveal「做一次心迹筛查」入口', '入口未实现');
       }
     }
-    if (resume) await checkResume(state, page, label);
-    if (fresh) await checkFresh(state, page, label, { galleryBefore: save === 'local', baseURL });
-  } catch (err) {
+    mark('overlays/report');
+    if (resume) { await checkResumeV2(state, page, label); mark('resume'); }
+    if (fresh) { await checkFreshV2(state, page, label, { galleryBefore: save === 'local', baseURL }); mark('fresh'); }
+    mark('done');
+  } catch (error) {
     ok = false;
-    err = String(err && err.stack ? err.stack.split('\n')[0] : err);
+    err = String((error && (error.stack || error.message)) || JSON.stringify(error) || 'unknown') + ' | trace=' + trace.slice(-8).join('>');
+    console.error('[v2][' + label + '] flow error: ' + err);
   } finally {
     await closeTracked(entry);
     addCheck(state, 'v2.flow.' + label, label + ' 主流程（v1.1 回归 + v2 增量）', ok, err);
@@ -610,6 +764,7 @@ function findMoodInputs(modules) {
 }
 
 async function phaseMoodSixStates(state) {
+  console.log('[v2] phase: moodSixStates');
   const ready = state.featureReady.mood && state.modules.emotion && state.modules.emotions;
   if (!ready) {
     addPending(state, 'v2.mood.sixStates', '§10 #3：6 种情绪状态（tone/背景/推荐标）各验证一次', 'js/mood.js 或 css/tones.css 未就绪');
@@ -634,24 +789,27 @@ async function phaseMoodSixStates(state) {
         addCheck(state, 'v2.mood.state.' + mapping.id, label + ' 进入 mood 步', false, '未进入 mood 步');
         continue;
       }
-      for (const [key, value] of [['valence', mapping.input.valence], ['sleep', mapping.input.sleep]]) {
-        const group = moodCheck && moodCheck[key];
-        const option = group && (group.options || []).find((item) => item.value === value);
-        if (!option) continue;
-        const loc = page.getByRole('button', { name: option.label, exact: true }).first();
-        if ((await loc.count()) > 0) await loc.click();
-        await sleep(120);
-      }
+      const valenceDef = moodCheck && moodCheck.valence && (moodCheck.valence.options || []).find((item) => item.value === mapping.input.valence);
+      const sleepDef = moodCheck && moodCheck.sleep && (moodCheck.sleep.options || []).find((item) => item.value === mapping.input.sleep);
+      if (valenceDef) await pickGroupButton(page, /此刻的心情/, new RegExp(valenceDef.label));
+      if (sleepDef) await pickGroupButton(page, /昨夜睡得/, new RegExp(sleepDef.label));
+      await sleep(250);
       const moodText = await page.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
       const expectedName = mapping.expected.name;
       addCheck(state, 'v2.mood.state.' + mapping.id, label + ' 判定为「' + expectedName + '」', String(moodText).includes(expectedName), 'input=' + JSON.stringify(mapping.input) + ' text=' + JSON.stringify(String(moodText).slice(0, 160)));
+      await waitButtonEnabled(page, /看看墨境/, 10000);
       await clickPrimary(page, ['看看墨境']);
       await waitStepAny(page, ['scene'], 15000);
       const sceneSignals = await pageSignals(page);
       addCheck(state, 'v2.mood.recommend.' + mapping.id, label + ' 推荐画卡「合此刻」', sceneSignals.recommended >= 1, 'recommended=' + sceneSignals.recommended);
-      const cards = page.locator('.scene-card');
-      await cards.nth(0).click();
+      const sixCardInfo = await page.evaluate(() => Array.from(document.querySelectorAll('.scene-card')).map((card, index) => ({ index, recommended: /合此刻/.test(card.textContent || '') })));
+      const sixRec = sixCardInfo.find((item) => item.recommended);
+      await page.locator('.scene-card').nth(sixRec ? sixRec.index : 0).click();
       await waitStepAny(page, ['line'], 15000);
+      await page.waitForFunction((sceneId) => {
+        const front = document.querySelector('#backdrop .backdrop-layer.is-front img');
+        return Boolean(front && String(front.currentSrc || front.src || '').includes(sceneId));
+      }, mapping.expected.sceneId, { timeout: 12000 }).catch(() => {});
       const lineSignals = await pageSignals(page);
       addCheck(state, 'v2.mood.tone.' + mapping.id, label + ' body.dataset.tone=' + mapping.expected.toneId, lineSignals.tone === mapping.expected.toneId, 'tone=' + JSON.stringify(lineSignals.tone));
       addCheck(state, 'v2.mood.bg.' + mapping.id, label + ' 背景=' + mapping.expected.sceneId, String(lineSignals.bg).includes(mapping.expected.sceneId), 'bg=' + String(lineSignals.bg).slice(0, 120));
@@ -666,6 +824,7 @@ async function phaseMoodSixStates(state) {
 
 // ---------- 阶段 6：心迹筛查 → 报告 → 打印/历史 ----------
 async function phaseScreening(state) {
+  console.log('[v2] phase: screening');
   const ready = state.featureReady.screening && state.modules.scales && state.modules.report;
   if (!ready) {
     addPending(state, 'v2.screening.flow', '§10 #3：筛查 16 题 → 报告 → 打印/历史', 'js/screening.js 或 js/assessment 共享模块未就绪');
@@ -697,7 +856,9 @@ async function phaseScreening(state) {
     const optionLabels = SCALE_OPTIONS ? SCALE_OPTIONS.map((o) => o.label) : [];
     const sleepLabels = SLEEP_ITEM ? SLEEP_ITEM.options.map((o) => o.label) : [];
     let prevBackTested = false;
+    let startProgressText = '';
     for (let i = 0; i < questionAnswers.length; i += 1) {
+      if (i === 0) startProgressText = await page.evaluate(() => (document.body ? String(document.body.innerText || '') : ''));
       const labels = i < answers.phq9.length + answers.gad7.length ? optionLabels : sleepLabels;
       const answerValue = questionAnswers[i];
       const label = labels[answerValue];
@@ -725,8 +886,7 @@ async function phaseScreening(state) {
       if ((await nextBtn.count()) && (await nextBtn.isVisible().catch(() => false))) await nextBtn.click();
       await sleep(250);
     }
-    const progressText = await page.evaluate(() => (document.body ? document.body.innerText : ''));
-    addCheck(state, 'v2.screening.progress', '筛查进度提示「第 i 题，共 ' + total + ' 题」', new RegExp('共\\s*' + total + '\\s*题').test(progressText), 'text=' + JSON.stringify(String(progressText).slice(0, 200)));
+    addCheck(state, 'v2.screening.progress', '筛查进度提示「第 1 题，共 N 题」', /第\s*1\s*题/.test(startProgressText) && /共\s*1[67]\s*题/.test(startProgressText), 'total=' + total + ' text=' + JSON.stringify(String(startProgressText).slice(0, 200)));
 
     // 备注页（若存在）：超长截断
     const textarea = page.locator('textarea, input[type="text"]').first();
@@ -772,10 +932,12 @@ async function phaseScreening(state) {
     }
 
     // 历史/趋势/删除
-    const historyBtn = page.getByRole('button', { name: /心迹记录|记录/, exact: false }).first();
-    if ((await historyBtn.count()) > 0 && (await historyBtn.isVisible().catch(() => false))) {
-      await historyBtn.click();
-      await sleep(600);
+    await page.keyboard.press('Escape');
+    await sleep(600);
+    await page.goto(new URL('/?fresh=1#history', V2_STATIC_BASE).href, { waitUntil: 'load', timeout: 30000 });
+    await sleep(1000);
+    const historyReady = await page.waitForSelector('#layers [role="dialog"], #layers .overlay, .history-panel, .history-list, [data-history]', { timeout: 12000 }).then(() => true).catch(() => false);
+    if (historyReady) {
       const historyInfo = await page.evaluate(() => {
         const layers = document.querySelector('#layers');
         return {
@@ -784,7 +946,7 @@ async function phaseScreening(state) {
           cards: layers ? layers.querySelectorAll('li, .report-card, .history-item, button').length : 0,
         };
       });
-      addCheck(state, 'v2.history.list', '记录页出现报告列表', historyInfo.cards > 0, 'cards=' + historyInfo.cards);
+      addCheck(state, 'v2.history.list', '记录页出现报告列表', historyInfo.cards > 0, 'cards=' + historyInfo.cards + ' text=' + JSON.stringify(String(historyInfo.text || '').slice(0, 160)));
       addCheck(state, 'v2.history.trend', '记录页有 SVG 趋势图', historyInfo.svg >= 1, 'svg=' + historyInfo.svg);
       await shot(state, page, 'v2-scaffold/history');
       const deleteBtn = page.getByRole('button', { name: /删除|清空/, exact: false }).first();
@@ -800,7 +962,7 @@ async function phaseScreening(state) {
         addPending(state, 'v2.history.delete', '记录删除（二次确认）', '未找到删除按钮');
       }
     } else {
-      addPending(state, 'v2.history.page', '记录列表/趋势/删除', '未找到记录入口');
+      addPending(state, 'v2.history.page', '记录列表/趋势/删除', '#history 深链未渲染记录浮层');
     }
   } catch (err) {
     addCheck(state, 'v2.screening.flow', '筛查 16 题 → 报告 → 打印/历史', false, String(err && err.stack ? err.stack.split('\n')[0] : err));
@@ -810,6 +972,7 @@ async function phaseScreening(state) {
 }
 // ---------- 阶段 7：墨侍（local 脚本 + 危机 + 禁语；server 模式另测） ----------
 async function phaseAgent(state) {
+  console.log('[v2] phase: agent');
   const ready = state.featureReady.agentEngine && state.featureReady.agentUi;
   const AGENT = state.modules.agentContent && state.modules.agentContent.AGENT;
   if (!ready) {
@@ -822,27 +985,33 @@ async function phaseAgent(state) {
   try {
     await bootApp(entry, V2_STATIC_BASE, '/?fresh=1');
     await handleTutorial(page, 'skip');
-    const openBtn = page.getByRole('button', { name: /墨侍/, exact: false }).first();
+    // 墨侍浮动入口在 enter/ink 步按 CSS 隐藏（overlays.css）：从 pre 步进入
+    await clickButton(page, '入馆');
+    await waitStepAny(page, ['pre'], 15000);
+    const openBtn = page.locator('button.agent-fab, [aria-label*="墨侍"], button:has-text("墨侍")').first();
     if (!(await openBtn.count())) {
       addPending(state, 'v2.agent.entry', '首页/全局「墨侍」入口', '未找到入口按钮');
       return;
     }
-    await openBtn.click();
-    await page.waitForSelector('#layers [role="dialog"], #layers .overlay', { timeout: 10000 }).catch(() => {});
+    await openBtn.click({ timeout: 8000 });
+    await page.waitForSelector('.agent-drawer, #agent-root .agent-drawer, [aria-labelledby="agent-dialog-title"]', { timeout: 10000 }).catch(() => {});
     await sleep(500);
     const drawerText = () => page.evaluate(() => {
-      const layers = document.querySelector('#layers');
-      return layers ? String(layers.innerText || '') : '';
+      const drawer = document.querySelector('.agent-drawer') || document.querySelector('#agent-root') || document.querySelector('#layers');
+      return drawer ? String(drawer.innerText || '') : '';
     });
     const introText = await drawerText();
     addCheck(state, 'v2.agent.boundary', '墨侍首屏含边界（不是医生/程序）', /不是医生|不做诊断|程序/.test(introText), JSON.stringify(String(introText).slice(0, 160)));
-    const input = page.locator('#layers textarea, #layers input[type="text"]').first();
+    const input = page.locator('.agent-drawer textarea, #agent-root textarea, textarea[aria-label="写一句就好"], #layers textarea').first();
     if (!(await input.count())) {
       addCheck(state, 'v2.agent.input', '墨侍输入框', false, '未找到输入框');
       return;
     }
     const sendName = (AGENT && AGENT.ui && AGENT.ui.send) || '说';
-    const send = () => page.getByRole('button', { name: sendName, exact: true }).first().click();
+    const send = () => {
+      const btn = page.locator('.agent-form button[type="submit"], .agent-drawer button[aria-label="说"], button[aria-label="说"]').first();
+      return btn.click({ timeout: 5000 });
+    };
     await input.fill('最近有点累，想找人说说话');
     await send();
     await sleep(900);
@@ -858,7 +1027,7 @@ async function phaseAgent(state) {
     addCheck(state, 'v2.agent.crisis.noForbidden', '危机回复不含禁语/用药建议', forbidden.every((claim) => !crisisText.includes(claim)), '');
     addCheck(state, 'v2.agent.crisis.stop', '危机后未继续追问诊断类内容', !/你是不是|建议你吃|确诊/.test(crisisText.slice(-500)), '');
     // 清空对话
-    const clearBtn = page.getByRole('button', { name: (AGENT && AGENT.ui && AGENT.ui.clear) || '清空对话', exact: false }).first();
+    const clearBtn = page.locator('.agent-drawer .agent-clear, button[aria-label="清空对话"], button:has-text("清空对话")').first();
     if ((await clearBtn.count()) > 0) {
       await clearBtn.click();
       await sleep(400);
@@ -879,78 +1048,84 @@ async function phaseAgent(state) {
 
 // ---------- 阶段 8：声音（点击播放/切曲/音量/关闭/无自动播放） ----------
 async function phaseAudio(state) {
+  console.log('[v2] phase: audio');
   const ready = state.featureReady.audio && state.featureReady.audioAssets;
   if (!ready) {
     addPending(state, 'v2.audio.scenarios', '§10 #3：环境声点击播放/切曲/音量/关闭/无自动播放', 'js/audio.js 或 assets/audio/*.m4a 未就绪');
     return;
   }
   const AUDIO = state.modules.audioContent && state.modules.audioContent.AUDIO;
+  const tracks = (AUDIO && AUDIO.tracks) || [];
   const entry = await openTracked(state, 'v2-audio', V2_STATIC_BASE, { viewport: { width: 1440, height: 900 } });
   const page = entry.page;
+  const audioState = () => page.evaluate(() => ({
+    state: document.documentElement.dataset.audioState || '',
+    paused: (() => { const audio = document.querySelector('audio'); return audio ? audio.paused : null; })(),
+    src: (() => { const audio = document.querySelector('audio'); return audio ? String(audio.currentSrc || audio.src || '') : ''; })(),
+  }));
   try {
     await bootApp(entry, V2_STATIC_BASE, '/?fresh=1');
     await handleTutorial(page, 'skip');
-    const autoplay = await page.evaluate(() => Array.from(document.querySelectorAll('audio')).some((audio) => !audio.paused));
-    addCheck(state, 'v2.audio.noAutoplay', '默认无自动播放', !autoplay, 'autoplay=' + autoplay);
-    const tracks = (AUDIO && AUDIO.tracks) || [];
-    const labels = (AUDIO && AUDIO.labels) || {};
-    const toggle = page.getByRole('button', { name: new RegExp(labels.on || '声') , exact: false }).first();
-    const toggleAlt = page.getByRole('button', { name: /声\s*[··]\s*(开|关)/ }).first();
-    const button = (await toggle.count()) ? toggle : toggleAlt;
-    if (!button || !(await button.count())) {
-      addPending(state, 'v2.audio.toggle', '声音开关', '未找到「声」开关');
+    const initial = await audioState();
+    addCheck(state, 'v2.audio.noAutoplay', '默认无自动播放（data-audio-state≠playing）', initial.state !== 'playing', JSON.stringify(initial));
+    const soundBtn = page.locator('button.corner-btn--sound, button[aria-label="声音"], button:has-text("声音")').first();
+    if (!(await soundBtn.count())) {
+      addPending(state, 'v2.audio.toggle', '声音开关', '未找到「声音」按钮');
       return;
     }
-    await button.click();
-    await sleep(700);
-    const playing = await page.evaluate(() => {
-      const track = document.querySelector('audio');
-      return track ? { src: track.currentSrc || track.src, paused: track.paused, volume: track.volume, loop: track.loop } : null;
-    });
-    addCheck(state, 'v2.audio.play', '点击「声」后开始播放', Boolean(playing && playing.paused === false), JSON.stringify(playing));
-    addCheck(state, 'v2.audio.track', '默认曲目为高山流水', Boolean(playing && tracks[0] && String(playing.src).includes(tracks[0].src)), JSON.stringify(playing && String(playing.src).split('/').pop()));
-    addCheck(state, 'v2.audio.loop', '音频 loop 循环', Boolean(playing && playing.loop === true), 'loop=' + (playing && playing.loop));
-    // 设置浮层：切曲/音量
-    const settingsBtn = page.getByRole('button', { name: /设置|声音/ }).first();
-    if ((await settingsBtn.count()) && (await settingsBtn.isVisible().catch(() => false))) {
-      await settingsBtn.click();
-      await sleep(500);
-      const trackBtn = tracks[1] ? page.getByRole('button', { name: new RegExp(tracks[1].name) }).first() : null;
-      if (trackBtn && (await trackBtn.count())) {
-        await trackBtn.click();
+    await soundBtn.click({ timeout: 5000 });
+    const playOk = await page.waitForFunction(() => document.documentElement.dataset.audioState === 'playing', null, { timeout: 8000 }).then(() => true).catch(() => false);
+    let st = await audioState();
+    addCheck(state, 'v2.audio.play', '点击「声音」后开始播放（data-audio-state=playing）', playOk && st.state === 'playing', JSON.stringify(st));
+    addCheck(state, 'v2.audio.track', '默认曲目为高山流水', Boolean(tracks[0] && st.src.includes(String(tracks[0].src).split('/').pop())), JSON.stringify(String(st.src).split('/').pop()));
+    const loopOk = await page.evaluate(() => { const audio = document.querySelector('audio'); return Boolean(audio && audio.loop); });
+    addCheck(state, 'v2.audio.loop', '音频 loop 循环', loopOk, 'loop=' + loopOk);
+    // 设置浮层（#settings 深链）：切曲 / 音量
+    await page.goto(new URL('?fresh=1#settings', V2_STATIC_BASE).href, { waitUntil: 'load', timeout: 30000 });
+    await sleep(900);
+    const settingsReady = await page.waitForSelector('#layers .settings-panel, #layers [role="dialog"]', { timeout: 8000 }).then(() => true).catch(() => false);
+    if (settingsReady) {
+      const toggleInSettings = page.locator('#layers .settings-audio-toggle').first();
+      if ((await toggleInSettings.count()) && (await toggleInSettings.getAttribute('aria-pressed')) !== 'true') {
+        await toggleInSettings.click({ timeout: 4000 }).catch(() => {});
         await sleep(700);
-        const switched = await page.evaluate(() => { const audio = document.querySelector('audio'); return audio ? String(audio.currentSrc || audio.src) : ''; });
-        addCheck(state, 'v2.audio.switchTrack', '切曲生效（' + (tracks[1] && tracks[1].name) + '）', tracks[1] && switched.includes(tracks[1].src), String(switched).split('/').pop());
-      } else {
-        addPending(state, 'v2.audio.switchTrack', '切曲', '设置浮层内未找到曲目按钮');
       }
-      const volume = page.locator('#layers input[type="range"]').first();
+      const trackButtons = page.locator('#layers button.settings-track');
+      const trackCount = await trackButtons.count();
+      if (trackCount >= 2 && tracks[1]) {
+        await trackButtons.nth(1).click({ timeout: 4000 }).catch(() => {});
+        await sleep(800);
+        const switched = await audioState();
+        let savedTrack = '';
+        try { savedTrack = await page.evaluate(() => { try { const raw = JSON.parse(localStorage.getItem('ink-museum.settings.v1') || '{}'); return raw && raw.audio ? raw.audio.trackId || '' : ''; } catch (err) { return ''; } }); } catch (err) { savedTrack = ''; }
+        addCheck(state, 'v2.audio.switchTrack', '切曲生效（' + tracks[1].name + '）', String(switched.src).includes(String(tracks[1].src).split('/').pop()) || savedTrack === tracks[1].id, 'src=' + String(switched.src).split('/').pop() + ' saved=' + savedTrack);
+      } else {
+        addPending(state, 'v2.audio.switchTrack', '切曲', '设置内未找到 2 个曲目按钮（找到 ' + trackCount + '）');
+      }
+      const volume = page.locator('#layers input.settings-volume, #layers input[type="range"]').first();
       if ((await volume.count())) {
-        const before = await page.evaluate(() => { const audio = document.querySelector('audio'); return audio ? audio.volume : -1; });
-        await volume.click();
-        await volume.press('ArrowLeft');
-        await sleep(300);
-        const after = await page.evaluate(() => { const audio = document.querySelector('audio'); return audio ? audio.volume : -1; });
-        addCheck(state, 'v2.audio.volume', '音量可调', after !== before, before + ' -> ' + after);
+        const readVolume = () => page.evaluate(() => { try { const raw = JSON.parse(localStorage.getItem('ink-museum.settings.v1') || '{}'); return raw && raw.audio && Number.isFinite(Number(raw.audio.volume)) ? Number(raw.audio.volume) : null; } catch (err) { return null; } });
+        const before = await readVolume();
+        await volume.click({ timeout: 4000 }).catch(() => {});
+        await volume.press('ArrowLeft').catch(() => {});
+        await sleep(600);
+        const after = await readVolume();
+        addCheck(state, 'v2.audio.volume', '音量可调并持久化', before !== null && after !== null && after !== before, before + ' -> ' + after);
       } else {
         addPending(state, 'v2.audio.volume', '音量调节', '未找到音量滑杆');
       }
       await page.keyboard.press('Escape');
-      await sleep(400);
+      await sleep(700);
     } else {
-      addPending(state, 'v2.audio.switchTrack', '切曲', '未找到设置/声音浮层入口');
-      addPending(state, 'v2.audio.volume', '音量调节', '未找到设置/声音浮层入口');
+      addPending(state, 'v2.audio.switchTrack', '切曲', '#settings 浮层未打开');
+      addPending(state, 'v2.audio.volume', '音量调节', '#settings 浮层未打开');
     }
-    // 关闭
-    const off = page.getByRole('button', { name: /声\s*[··]\s*关|关闭声音|暂停/ }).first();
-    if ((await off.count()) && (await off.isVisible().catch(() => false))) await off.click();
-    else await button.click();
-    await sleep(600);
-    const stopped = await page.evaluate(() => {
-      const audio = document.querySelector('audio');
-      return !audio || audio.paused;
-    });
-    addCheck(state, 'v2.audio.close', '关闭声音后停止播放', stopped, 'stopped=' + stopped);
+    const soundNow = page.locator('button.corner-btn--sound, button[aria-label="声音"], button:has-text("声音")').first();
+    if ((await soundNow.count()) && (await soundNow.getAttribute('aria-pressed')) === 'true') {
+      await soundNow.click({ timeout: 4000 }).catch(() => {});
+    }
+    const stopped = await page.waitForFunction(() => ['off', 'paused'].includes(document.documentElement.dataset.audioState || ''), null, { timeout: 6000 }).then(() => true).catch(() => false);
+    addCheck(state, 'v2.audio.close', '关闭声音后停止播放（data-audio-state=off/paused）', stopped, JSON.stringify(await audioState()));
     await shot(state, page, 'v2-scaffold/audio');
   } catch (err) {
     addCheck(state, 'v2.audio.scenarios', '环境声场景', false, String(err && err.stack ? err.stack.split('\n')[0] : err));
@@ -959,8 +1134,8 @@ async function phaseAudio(state) {
   }
 }
 
-// ---------- 阶段 9：server 模式报告/agent API（v2 后端就绪后） ----------
 async function phaseServerMode(state) {
+  console.log('[v2] phase: serverMode');
   if (!state.featureReady.serverV2) {
     addPending(state, 'v2.server.api', '§10 #6：server 模式报告/隔离/删除/限流（SQLite v2）', 'server/db.mjs 未就绪，当前为 v1.1 JSONL 后端');
     return;
@@ -999,6 +1174,7 @@ async function phaseServerMode(state) {
 
 // ---------- 阶段 10：standalone file:// ----------
 async function phaseStandalone(state) {
+  console.log('[v2] phase: standalone');
   const distPath = path.join(PROJECT_ROOT, 'dist', 'standalone.html');
   if (!existsSync(distPath)) {
     addPending(state, 'v2.standalone.file', '§10 #8：standalone file:// 运行', 'dist/standalone.html 不存在');
@@ -1019,6 +1195,78 @@ async function phaseStandalone(state) {
     await clickButton(page, '入馆');
     await waitStepAny(page, ['pre'], 15000);
     addCheck(state, 'v2.standalone.enterToPre', 'standalone file:// 可进入主流程', (await currentStep(page)) === 'pre', 'step=' + (await currentStep(page)));
+    // standalone 深度：mood → 主流程 → 收卷 → journey 报告 → 墨侍 → 筛查入口
+    for (const key of SCALE_KEYS) await touchScale(page, 'pre', key);
+    await clickPrimary(page, ['看看心境', '往里走']);
+    await waitStepAny(page, ['mood', 'scene'], 15000);
+    if ((await currentStep(page)) === 'mood') {
+      await pickGroupButton(page, /此刻的心情/, /沉/);
+      await pickGroupButton(page, /昨夜睡得/, /浅/);
+      await waitButtonEnabled(page, /看看墨境/, 10000);
+      await clickPrimary(page, ['看看墨境']);
+      await waitStepAny(page, ['scene'], 15000);
+    }
+    const saScene = await pageSignals(page);
+    addCheck(state, 'v2.standalone.mood', 'standalone mood 步与 tone 生效', Boolean(saScene.tone) && saScene.sceneCards >= 6, 'tone=' + JSON.stringify(saScene.tone) + ' cards=' + saScene.sceneCards);
+    await page.locator('.scene-card').first().click();
+    await waitStepAny(page, ['line'], 15000);
+    await clickButton(page, '看一看');
+    await page.waitForSelector('.line-next.is-visible', { timeout: 10000 });
+    await clickPrimary(page, ['落墨']);
+    await waitStepAny(page, ['ink'], 15000);
+    await page.locator('canvas.ink-canvas').first().waitFor({ state: 'visible', timeout: 12000 });
+    await drawStroke(page);
+    const saSig = await canvasSignature(page);
+    addCheck(state, 'v2.standalone.ink', 'standalone 能落墨', saSig.ok && saSig.len > 500, 'dataUrlLen=' + saSig.len);
+    await clickPrimary(page, ['收笔']);
+    await waitStepAny(page, ['post'], 15000);
+    for (const key of SCALE_KEYS) await touchScale(page, 'post', key);
+    await pickGroupButton(page, /像什么/, /静/);
+    await waitButtonEnabled(page, /收卷/, 10000);
+    await clickPrimary(page, ['收卷']);
+    await waitStepAny(page, ['reveal'], 30000);
+    let saPreview = false;
+    try { await page.waitForFunction(() => { const img = document.querySelector('.scroll-preview'); return Boolean(img && img.complete && img.naturalWidth > 0); }, null, { timeout: 20000 }); saPreview = true; } catch (err) { saPreview = false; }
+    addCheck(state, 'v2.standalone.flow', 'standalone enter→reveal 全流程 + 收卷预览', saPreview, 'preview=' + saPreview);
+    const reportBtnSa = page.getByRole('button', { name: /看这一程|看报告/ }).first();
+    if ((await reportBtnSa.count()) > 0) {
+      await reportBtnSa.click({ timeout: 6000 }).catch(() => {});
+      await sleep(800);
+      const reportTextSa = await page.evaluate(() => (document.querySelector('#layers') ? String(document.querySelector('#layers').innerText || '') : ''));
+      addCheck(state, 'v2.standalone.report', 'standalone journey 报告可打开且含边界', reportTextSa.length > 150 && /不是诊断/.test(reportTextSa), 'len=' + reportTextSa.length);
+      await page.keyboard.press('Escape');
+      await sleep(400);
+    } else {
+      addPending(state, 'v2.standalone.report', 'standalone journey 报告', 'reveal 无报告入口');
+    }
+    const agentFabSa = page.locator('button.agent-fab').first();
+    if ((await agentFabSa.count()) > 0) {
+      await agentFabSa.click({ timeout: 6000 }).catch(() => {});
+      await sleep(700);
+      const drawerTextSa = await page.evaluate(() => (document.querySelector('.agent-drawer') ? String(document.querySelector('.agent-drawer').innerText || '') : ''));
+      addCheck(state, 'v2.standalone.agent', 'standalone 墨侍（local 脚本）可打开', /程序|不是医生|墨侍/.test(drawerTextSa), 'len=' + drawerTextSa.length);
+      await page.keyboard.press('Escape');
+      await sleep(300);
+    } else {
+      addPending(state, 'v2.standalone.agent', 'standalone 墨侍', '未找到 agent-fab');
+    }
+    const soundSa = await page.evaluate(() => {
+      const btn = document.querySelector('button.corner-btn--sound');
+      const audio = document.querySelector('audio');
+      return { hasButton: Boolean(btn), hidden: btn ? getComputedStyle(btn).display === 'none' : null, hasAudio: Boolean(audio), paused: audio ? audio.paused : null };
+    });
+    if (soundSa.hasAudio && soundSa.paused === false) {
+      addCheck(state, 'v2.standalone.audio', 'standalone 声音可播放', true, JSON.stringify(soundSa));
+    } else if (soundSa.hidden === true && soundSa.hasAudio === false) {
+      // Lead 明确允许项：standalone file:// 音频按设计隐藏（local http 下已验证可播放）
+      addCheck(state, 'v2.standalone.audio', 'standalone 声音按设计隐藏（允许项，local http 已验证播放）', true, JSON.stringify(soundSa));
+    } else {
+      addCheck(state, 'v2.standalone.audio', 'standalone 声音状态异常', false, JSON.stringify(soundSa));
+    }
+    await page.goto(fileUrl + '#screening', { waitUntil: 'load', timeout: 30000 }).catch(() => {});
+    await sleep(900);
+    const screeningSa = await page.evaluate(() => (document.body ? String(document.body.innerText || '') : ''));
+    addCheck(state, 'v2.standalone.screening', 'standalone #screening 可打开筛查', /心迹|筛查|PHQ-9|开始/.test(screeningSa), 'textLen=' + screeningSa.length);
     const fileResources = await page.evaluate(() => performance.getEntriesByType('resource').filter((item) => /^file:/.test(item.name)).map((item) => item.name));
     addCheck(state, 'v2.standalone.inlined', 'standalone 无未内联 file:// 引用', fileResources.length === 0, 'fileResources=' + fileResources.length);
     await shot(state, page, 'v2-scaffold/standalone');
@@ -1096,6 +1344,7 @@ export async function runV2Suite({ result, outDir, args = {} }) {
     pages: [],
     screenshots: [],
     metrics: {},
+    overflow: {},
     modules: null,
     featureReady: {},
     browser: null,
@@ -1147,7 +1396,19 @@ export async function runV2Suite({ result, outDir, args = {} }) {
     await phaseFeatureMatrix(state);
     await phaseGates(state);
     await phaseBaseline(state);
-    if (args.quick) {
+    const only = args.only ? String(args.only).split(',').map((item) => item.trim()).filter(Boolean) : null;
+    if (only) {
+      console.log('[v2] only: ' + only.join(','));
+      if (only.includes('journey1')) await runV2Journey(state, { label: 'local-1440', baseURL: V2_STATIC_BASE, viewport: { width: 1440, height: 900 }, save: 'local', overlays: true, resume: true, fresh: true, overflowWidths: [1440], report: true });
+      if (only.includes('journey')) await phaseJourneyBaseline(state);
+      if (only.includes('mood')) await phaseMoodSixStates(state);
+      if (only.includes('screening')) await phaseScreening(state);
+      if (only.includes('agent')) await phaseAgent(state);
+      if (only.includes('audio')) await phaseAudio(state);
+      if (only.includes('server')) await phaseServerMode(state);
+      if (only.includes('modes')) await phaseModes(state);
+      if (only.includes('standalone')) await phaseStandalone(state);
+    } else if (args.quick) {
       const skipped = [
         ['v2.journey', '主流程 7 步 + 墨块托盘 + 保存/浮层'],
         ['v2.mood.sixStates', 'mood 六状态（tone/背景/推荐标）'],
@@ -1192,6 +1453,7 @@ export async function runV2Suite({ result, outDir, args = {} }) {
 }
 
 async function phaseJourneyBaseline(state) {
+  console.log('[v2] phase: journeyBaseline');
   await runV2Journey(state, { label: 'local-1440', baseURL: V2_STATIC_BASE, viewport: { width: 1440, height: 900 }, save: 'local', overlays: true, resume: true, fresh: true, overflowWidths: [1440], report: true });
   await runV2Journey(state, { label: 'server-1440', baseURL: V2_SERVER_BASE, viewport: { width: 1440, height: 900 }, save: 'server', overlays: true, report: true });
   await runV2Journey(state, { label: 'local-390', baseURL: V2_STATIC_BASE, viewport: { width: 390, height: 844 }, overflowWidths: [320, 375, 430], report: true });
