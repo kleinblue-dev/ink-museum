@@ -81,6 +81,11 @@ const audio = createAudioPlayer({
   }
 });
 
+// 本机自定义音乐（task-20）：异步恢复 IndexedDB 里的曲目；按既有偏好不自动播放。
+if (audio && typeof audio.restoreCustom === 'function') {
+  audio.restoreCustom().catch(() => {});
+}
+
 let soundButton = null;
 
 function syncSoundButton(state) {

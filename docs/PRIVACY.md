@@ -29,6 +29,7 @@
 | 本机画卷 | `ink-museum.gallery.v1` | 馆藏墙 |
 | 墨侍对话（最多 40 条） | `ink-museum.agent.v1` | 本地脚本/会话回显 |
 | 教程完成态、设置（声音/音量）、匿名编号 | `ink-museum.onboarded.v2`、`ink-museum.settings.v1`、内部 clientId | 体验一致性 |
+| 本机音乐（可选，你主动选择） | IndexedDB `ink-museum.audio` / `files` / `custom` | 仅本机播放；不上传、不写日志 |
 
 > 清除方式：设置/关于页「清空本机记录」，或浏览器开发者工具清空 localStorage。
 

@@ -150,6 +150,10 @@ test('v2 响应沿用安全头（CSP/nosniff/referrer/permissions）且 API 不�
   const created = await postJson(`${baseUrl}/api/reports`, '', screeningBody({ generatedAt: '2026-01-01T06:00:00.000Z' }), clientHeaders());
   const list = await fetchJson(`${baseUrl}/api/reports`, { headers: clientHeaders() });
   assert.equal(list.headers.get('content-security-policy'), CSP_POLICY);
+  // v2：本机自选音频用 blob:（本页对象 URL），CSP 需允许 media-src blob:；同时收紧 base-uri/form-action
+  assert.match(list.headers.get('content-security-policy'), /media-src 'self' data: blob:/);
+  assert.match(list.headers.get('content-security-policy'), /base-uri 'none'/);
+  assert.match(list.headers.get('content-security-policy'), /form-action 'none'/);
   assert.equal(list.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(list.headers.get('referrer-policy'), 'no-referrer');
   assert.match(list.headers.get('permissions-policy'), /camera=\(\)/);

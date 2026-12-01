@@ -74,7 +74,7 @@ node --env-file=.env server/index.mjs     # 用 .env 注入配置（Node 原生�
 
 | 头 | 值 |
 |---|---|
-| `Content-Security-Policy` | `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'` |
+| `Content-Security-Policy` | `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' data: blob:; base-uri 'none'; form-action 'none'` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `no-referrer` |
 | `Permissions-Policy` | `geolocation=(), microphone=(), camera=(), payment=(), usb=(), …` |

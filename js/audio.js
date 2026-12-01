@@ -5,6 +5,7 @@
 import { AUDIO } from '../content/audio.js';
 import { loadSettings, resolveStorage, saveSettings } from './state.js';
 import { reducedMotion } from './ui.js';
+import { clearCustomAudio, customAudioError, customAudioMeta, loadCustomAudio, saveCustomAudio } from './audio-custom.js';
 
 const AUDIO_FADE_MS = 1200;
 const AUDIO_FADE_STEP_MS = 40;
@@ -66,6 +67,10 @@ export function createAudioPlayer(options) {
   let element = null;
   let fadeTimer = null;
   let destroyed = false;
+  // 本机自定义音乐：只存本机 IndexedDB；objectURL 只在本页生命周期内有效
+  let customTrack = null;
+  let customMeta = null;
+  let customObjectUrl = null;
 
   // 可观测态：<html data-audio-state="playing|paused|off">，供 E2E/无头断言（不改播放逻辑）
   function syncObservable() {
@@ -75,6 +80,8 @@ export function createAudioPlayer(options) {
       value = element && element.paused ? 'paused' : element ? 'playing' : 'paused';
     }
     document.documentElement.dataset.audioState = value;
+    document.documentElement.dataset.audioTrack = trackId || '';
+    document.documentElement.dataset.audioCustom = customTrack ? '1' : '0';
   }
 
   function handlePlayState() {
@@ -98,6 +105,179 @@ export function createAudioPlayer(options) {
     saveSettings(storage, next);
   }
 
+  function lookupTrack(id) {
+    if (id === 'custom' && customTrack) return customTrack;
+    return audioTrackById(id);
+  }
+
+  // 曲目列表 = 内置曲目 + （可选）本机音乐
+  function allTracks() {
+    const list = audioTracks();
+    if (customTrack) list.push(customTrack);
+    return list;
+  }
+
+  // 安全释放 objectURL：revoke 之前必须先把 <audio> 上仍挂着的 blob src 摘掉，
+  // 否则浏览器会继续尝试加载/seek 一个已撤销的 blob，控制台报 net::ERR_FILE_NOT_FOUND。
+  // 默认曲目 src 是 assets/...，不会被这里影响。
+  function releaseCustomUrl() {
+    if (!customObjectUrl) return;
+    try {
+      if (element) {
+        const current = String(element.currentSrc || element.src || '');
+        if (current.indexOf('blob:') === 0) {
+          try {
+            element.removeAttribute('src');
+            element.load();
+          } catch (err2) {
+            /* ignore */
+          }
+        }
+      }
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(customObjectUrl);
+    } catch (err) {
+      /* ignore */
+    }
+    customObjectUrl = null;
+  }
+
+  // File → 可播放 src。优先 blob: objectURL（服务端/静态服务 CSP 已放行
+  // media-src 'self' data: blob:，仅用于本页 objectURL；不把 12MB 音频转成 base64 大字符串）。
+  // 仅当 URL.createObjectURL 不可用/失败时，才退回 FileReader 的 data: URL 兜底。
+  function blobToPlayableSrc(record) {
+    const blob = record && record.blob ? record.blob : null;
+    if (!blob) return Promise.resolve('');
+    const objectUrl = objectUrlFallback(blob);
+    if (objectUrl) return Promise.resolve(objectUrl);
+    return new Promise((resolve) => {
+      try {
+        if (typeof FileReader === 'function') {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(blob);
+          return;
+        }
+      } catch (err) {
+        /* fall through */
+      }
+      resolve('');
+    });
+  }
+
+  function objectUrlFallback(blob) {
+    try {
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const url = URL.createObjectURL(blob);
+        customObjectUrl = url;
+        return url;
+      }
+    } catch (err) {
+      /* ignore */
+    }
+    return '';
+  }
+
+  async function applyCustomRecord(record) {
+    if (!record || !record.blob) return null;
+    releaseCustomUrl();
+    const src = await blobToPlayableSrc(record);
+    const meta = {
+      name: record.name || '',
+      size: Math.max(0, Math.round(Number(record.size) || (record.blob && Number(record.blob.size)) || 0))
+    };
+    customMeta = meta;
+    customTrack = {
+      id: 'custom',
+      name: (AUDIO.labels && (AUDIO.labels.custom || AUDIO.labels.customPlaying)) || '',
+      desc: meta.name,
+      src,
+      volume: 0.42,
+      custom: true
+    };
+    return customTrack;
+  }
+
+  function getCustom() {
+    if (!customMeta) return null;
+    return { id: 'custom', name: customMeta.name, size: customMeta.size };
+  }
+
+  // main 启动时调用：有本机音乐就加入曲目（保留原偏好，不自动播放）
+  async function restoreCustom() {
+    const record = await loadCustomAudio();
+    if (!record) return false;
+    if (!(await applyCustomRecord(record))) return false;
+    const saved = loadSettings(storage).audio || {};
+    if (saved.trackId === 'custom') trackId = 'custom';
+    emit();
+    return true;
+  }
+
+  function stopElementNow() {
+    stopFade();
+    enabled = false;
+    if (!element) return;
+    try {
+      element.pause();
+      element.volume = 0;
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  // 用户在设置页选好文件后调用：存 IDB → objectURL → 曲目 id 'custom' → 切过去并播放
+  async function setCustomFile(file) {
+    const problem = customAudioError(file);
+    if (problem) return { ok: false, error: problem };
+    const meta = customAudioMeta(file);
+    let saved = null;
+    try {
+      saved = await saveCustomAudio(file);
+    } catch (err) {
+      saved = null;
+    }
+    const persisted = Boolean(saved);
+    const applied = await applyCustomRecord({
+      blob: file,
+      name: (saved && saved.name) || meta.name,
+      size: (saved && saved.size) || meta.size
+    });
+    if (!applied) return { ok: false, error: 'failed' };
+    stopElementNow();
+    trackId = 'custom';
+    wantedEnabled = true;
+    persist();
+    startPlayback();
+    emit();
+    return {
+      ok: true,
+      persisted,
+      name: customMeta.name,
+      size: customMeta.size,
+      warning: persisted ? null : 'unsupported'
+    };
+  }
+
+  async function removeCustom() {
+    stopElementNow();
+    releaseCustomUrl();
+    customTrack = null;
+    customMeta = null;
+    try {
+      await clearCustomAudio();
+    } catch (err) {
+      /* ignore */
+    }
+    if (trackId === 'custom') {
+      trackId = audioDefaultTrackId();
+      persist();
+      if (wantedEnabled) startPlayback();
+    }
+    emit();
+    return { ok: true, trackId };
+  }
+
   function getState() {
     return {
       enabled: Boolean(enabled),
@@ -105,7 +285,8 @@ export function createAudioPlayer(options) {
       trackId,
       volume,
       available,
-      playing: Boolean(element && !element.paused && enabled)
+      playing: Boolean(element && !element.paused && enabled),
+      customName: customMeta ? customMeta.name : null
     };
   }
 
@@ -207,7 +388,7 @@ export function createAudioPlayer(options) {
   function startPlayback() {
     const el = ensureElement();
     if (!el) return false;
-    const track = audioTrackById(trackId);
+    const track = lookupTrack(trackId);
     if (!track || typeof track.src !== 'string' || !track.src) {
       handleError();
       return false;
@@ -268,7 +449,7 @@ export function createAudioPlayer(options) {
   }
 
   function setTrack(nextId) {
-    const track = audioTrackById(nextId);
+    const track = lookupTrack(nextId);
     if (!track) return getState();
     if (track.id === trackId) return getState();
     const wasWanted = wantedEnabled;
@@ -283,7 +464,7 @@ export function createAudioPlayer(options) {
       if (!element || !wantedEnabled) return;
       const el = ensureElement();
       if (!el) return;
-      const target = audioTrackById(trackId);
+      const target = lookupTrack(trackId);
       if (!target) return;
       try {
         el.src = new URL(target.src, window.location.href).href;
@@ -308,7 +489,7 @@ export function createAudioPlayer(options) {
   }
 
   function cycleTrack() {
-    const tracks = audioTracks();
+    const tracks = allTracks();
     if (tracks.length < 2) return getState();
     let index = 0;
     for (let i = 0; i < tracks.length; i += 1) {
@@ -332,6 +513,7 @@ export function createAudioPlayer(options) {
   function destroy() {
     destroyed = true;
     stopFade();
+    releaseCustomUrl();
     if (element) {
       element.removeEventListener('error', handleError);
       element.removeEventListener('playing', handlePlayState);
@@ -354,10 +536,14 @@ export function createAudioPlayer(options) {
     setTrack,
     setVolume,
     cycleTrack,
+    getCustom,
+    setCustomFile,
+    removeCustom,
+    restoreCustom,
     isAvailable() {
       return available;
     },
-    tracks: audioTracks,
+    tracks: allTracks,
     labels: AUDIO.labels || {},
     destroy
   };

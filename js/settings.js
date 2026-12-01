@@ -22,7 +22,12 @@ const SET_STYLES = {
   hint: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11.5px', 'line-height': '1.9' },
   text: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '12.5px', 'line-height': '2' },
   actions: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px 18px' },
-  version: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.16em' }
+  version: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.16em' },
+  customBlock: { display: 'flex', 'flex-direction': 'column', gap: '9px', margin: '8px 0 0', 'padding-top': '16px', border: '0', 'border-top': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  customTitle: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'font-weight': '400', 'letter-spacing': '0.3em', 'text-indent': '0.15em' },
+  customRow: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', gap: '8px 14px' },
+  customName: { color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'max-width': '260px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' },
+  customPlaying: { display: 'inline-block', padding: '0 6px', color: 'var(--seal, #9e3b2e)', 'font-size': '10px', 'letter-spacing': '0.14em', border: '1px solid var(--seal-dim, rgba(158, 59, 46, 0.55))', 'border-radius': '1px' }
 };
 
 
@@ -203,7 +208,154 @@ function setgBuildSound(ctx, render) {
   volumeRow.appendChild(range);
   volumeRow.appendChild(value);
   nodes.push(volumeRow);
+  const customBlock = setgBuildCustom(ctx, render);
+  if (customBlock) nodes.push(customBlock);
   return setgSection(AUDIO.labels.title, nodes);
+}
+
+const SETG_CUSTOM_MAX_BYTES = 12 * 1024 * 1024;
+
+function setgCustomState(ctx) {
+  const audio = ctx && ctx.audio;
+  if (!audio || typeof audio.setCustomFile !== 'function') return null;
+  let custom = null;
+  try {
+    if (typeof audio.getCustom === 'function') custom = audio.getCustom();
+    else {
+      const raw = typeof audio.getState === 'function' ? audio.getState() : null;
+      if (raw && typeof raw.customName === 'string' && raw.customName) custom = { name: raw.customName };
+    }
+  } catch (err) {
+    custom = null;
+  }
+  const name = custom && typeof custom.name === 'string' && custom.name ? custom.name : '';
+  return { name: name, raw: custom };
+}
+
+function setgBuildCustom(ctx, render) {
+  const customState = setgCustomState(ctx);
+  if (!customState) return null;
+  const audio = ctx.audio;
+  const hasCustom = Boolean(customState.name);
+  const block = el('div', { class: 'settings-custom', style: SET_STYLES.customBlock });
+  block.appendChild(el('h4', { class: 'settings-custom-title', text: AUDIO.labels.custom, style: SET_STYLES.customTitle }));
+  block.appendChild(el('p', { class: 'settings-hint settings-custom-hint', text: AUDIO.labels.customHint, style: SET_STYLES.hint }));
+
+  const input = el('input', { type: 'file', accept: 'audio/*', class: 'settings-custom-file', 'aria-hidden': 'true', tabindex: '-1' });
+  input.style.setProperty('display', 'none');
+  block.appendChild(input);
+
+  const row = el('div', { class: 'settings-custom-row', style: SET_STYLES.customRow });
+  const nameNode = el('span', {
+    class: 'settings-custom-name',
+    text: hasCustom ? customState.name : '',
+    style: SET_STYLES.customName,
+    title: hasCustom ? customState.name : null
+  });
+  if (hasCustom) row.appendChild(nameNode);
+
+  let audioState = null;
+  try {
+    audioState = typeof audio.getState === 'function' ? audio.getState() : null;
+  } catch (err) {
+    audioState = null;
+  }
+  if (hasCustom && audioState && audioState.enabled === true) {
+    row.appendChild(el('span', { class: 'settings-custom-playing', text: AUDIO.labels.customPlaying, style: SET_STYLES.customPlaying }));
+  }
+
+  let pending = false;
+  const chooseLabel = hasCustom ? AUDIO.labels.changeFile : AUDIO.labels.chooseFile;
+  const chooseButton = button(chooseLabel, { class: 'btn btn--text settings-custom-choose', ariaLabel: chooseLabel });
+  chooseButton.setAttribute('aria-controls', 'settings-custom-input');
+  input.setAttribute('id', 'settings-custom-input');
+  const setPending = (value) => {
+    pending = value;
+    chooseButton.disabled = value;
+    chooseButton.setAttribute('aria-busy', value ? 'true' : 'false');
+  };
+  chooseButton.addEventListener('click', () => {
+    if (pending) return;
+    try {
+      input.click();
+    } catch (err) {
+      setgNotify(ctx, AUDIO.labels.customUnsupported);
+    }
+  });
+  row.appendChild(chooseButton);
+
+  const removeButton = hasCustom ? button(AUDIO.labels.removeCustom, { class: 'btn btn--text settings-custom-remove', ariaLabel: AUDIO.labels.removeCustom }) : null;
+  if (removeButton) {
+    removeButton.addEventListener('click', () => {
+      if (pending) return;
+      if (typeof ctx.audio.removeCustom !== 'function') {
+        setgNotify(ctx, AUDIO.labels.customFailed);
+        return;
+      }
+      setPending(true);
+      if (removeButton) removeButton.disabled = true;
+      let task = null;
+      try {
+        task = ctx.audio.removeCustom();
+      } catch (err) {
+        task = null;
+      }
+      const done = () => {
+        setPending(false);
+        setgNotify(ctx, AUDIO.labels.customRemoved);
+        render();
+      };
+      const fail = () => {
+        setPending(false);
+        if (removeButton) removeButton.disabled = false;
+        setgNotify(ctx, AUDIO.labels.customFailed);
+      };
+      if (task && typeof task.then === 'function') task.then(done, fail);
+      else done();
+    });
+    row.appendChild(removeButton);
+  }
+  block.appendChild(row);
+
+  input.addEventListener('change', () => {
+    const file = input.files && input.files[0] ? input.files[0] : null;
+    if (!file) return;
+    if (Number(file.size) > SETG_CUSTOM_MAX_BYTES) {
+      input.value = '';
+      setgNotify(ctx, AUDIO.labels.customLimit);
+      return;
+    }
+    setPending(true);
+    let task = null;
+    try {
+      task = audio.setCustomFile(file);
+    } catch (err) {
+      task = null;
+    }
+    const fail = (code) => {
+      input.value = '';
+      setPending(false);
+      if (code === 'limit') setgNotify(ctx, AUDIO.labels.customLimit);
+      else if (code === 'unsupported') setgNotify(ctx, AUDIO.labels.customUnsupported);
+      else setgNotify(ctx, AUDIO.labels.customFailed);
+    };
+    const done = (result) => {
+      input.value = '';
+      if (result && result.ok === false) {
+        fail(result.error);
+        return;
+      }
+      setPending(false);
+      setgNotify(ctx, result && result.persisted === false ? AUDIO.labels.customUnsupported : AUDIO.labels.customSaved);
+      render();
+    };
+    if (task && typeof task.then === 'function') {
+      task.then(done, (err) => fail((err && err.code) || 'failed'));
+    } else {
+      done(task);
+    }
+  });
+  return block;
 }
 
 function setgBuildTutorial(ctx, wrapper) {
