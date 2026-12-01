@@ -339,3 +339,17 @@ powershell -ExecutionPolicy Bypass -File scripts/public-demo.ps1 -NoTunnel -Self
 | `.github/workflows/ci.yml` | CI 质量门（test/validate/encoding/standalone，不部署） |
 | `docs/PRIVACY.md` | 隐私政策底稿（PIPL 口径） |
 | `docs/SECURITY.md` | 安全说明与应急 |
+## CI 工作流（GitHub Actions）
+
+由于本机 `gh` 的 OAuth token 缺少 `workflow` scope，GitHub 拒绝通过当前凭据推送 `.github/workflows/` 下的文件。为避免阻塞发布，工作流源文件放在 **`deploy/github-actions-ci.yml`**。
+
+启用方式（任选其一）：
+1) 浏览器里在仓库新建 `.github/workflows/ci.yml`，把 `deploy/github-actions-ci.yml` 内容粘贴进去（网页端提交不受本机 token scope 限制）；
+2) 本机执行 `gh auth refresh -h github.com -s workflow` 后：
+   ```powershell
+   New-Item -ItemType Directory -Force .github/workflows | Out-Null
+   Copy-Item deploy/github-actions-ci.yml .github/workflows/ci.yml
+   git add .github/workflows/ci.yml; git commit -m "ci: add GitHub Actions"; git push
+   ```
+
+工作流内容：Node 24 → `npm test` → validate-content → check-encoding → lint-copy → build-standalone（只做质量门，不部署）。
