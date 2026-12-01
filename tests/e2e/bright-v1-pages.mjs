@@ -18,7 +18,7 @@ try {
   const skipTutorial = async () => {
     try { await page.waitForSelector('[data-testid="onboarding"]', { timeout: 5000 }); const skip = page.getByRole('button', { name: /跳过/, exact: false }).first(); if ((await skip.count()) > 0) await skip.click({ timeout: 4000 }); await sleep(700); return true; } catch (err) { return false; }
   };
-  const resp = await page.goto(BASE + '?fresh=1', { waitUntil: 'load', timeout: 45000 });
+  const resp = await page.goto(BASE + '?fresh=1&v=a4c0e3c', { waitUntil: 'load', timeout: 45000 });
   check('pages.http', Boolean(resp) && resp.status() === 200, 'status=' + (resp && resp.status()));
   await page.waitForSelector('body[data-step="enter"]', { timeout: 20000 });
   const theme = await page.evaluate(() => ({
@@ -34,6 +34,12 @@ try {
   check('pages.colorScheme', /light/i.test(theme.colorSchemeMeta), 'color-scheme=' + theme.colorSchemeMeta);
   check('pages.bodyLight', /rgb\(24[0-9], 2[0-9][0-9], 2[0-9][0-9]\)/.test(String(theme.bodyBg)) || !/rgb\([0-4][0-9], [0-4][0-9], [0-4][0-9]\)/.test(String(theme.bodyBg)), 'body bg=' + theme.bodyBg);
   check('pages.title', /墨馆/.test(theme.title), 'title=' + JSON.stringify(theme.title));
+  const cssResp = await fetch(BASE + 'css/steps.css?v=a4c0e3c');
+  const cssText = await cssResp.text();
+  const kickerOk = /\.screen--enter\s+\.kicker\s*\{[^}]*var\(--ink-faint\)[^}]*text-shadow:\s*none/s.test(cssText);
+  check('pages.kickerCss', kickerOk, '线上 steps.css 的 enter kicker 已修复=' + kickerOk + ' status=' + cssResp.status + ' len=' + cssText.length);
+  const baseCss = await (await fetch(BASE + 'css/base.css?v=a4c0e3c')).text();
+  check('pages.brightCss', /--paper-1:\s*#f5f0e5/.test(baseCss), '线上 base.css 含浅纸变量 --paper-1:#f5f0e5=' + /--paper-1:\s*#f5f0e5/.test(baseCss));
   const tut = await skipTutorial();
   check('pages.tutorial', tut, '教程自动弹=' + tut);
   await page.screenshot({ path: path.join(OUT, 'pages-home.png') });
@@ -67,7 +73,7 @@ try {
   await page.screenshot({ path: path.join(OUT, 'pages-report.png') });
   await page.keyboard.press('Escape'); await sleep(700);
   // 回首页 → 墨侍（需先入馆到 pre，浮动入口在 enter/ink 隐藏）
-  await page.goto(BASE + '?fresh=1', { waitUntil: 'load', timeout: 40000 });
+  await page.goto(BASE + '?fresh=1&v=a4c0e3c', { waitUntil: 'load', timeout: 40000 });
   await page.waitForSelector('body[data-step="enter"]', { timeout: 15000 });
   await skipTutorial();
   await sleep(300);

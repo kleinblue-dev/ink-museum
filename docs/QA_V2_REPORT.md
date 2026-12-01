@@ -158,3 +158,86 @@ node tests/e2e/v2-pages-smoke.mjs               # Pages 线上冒烟
 ## 12. 证据清单（`_qa-artifacts/v2-final/`）
 
 `result.json`（235 checks）、`strict-run.final.log`、`feature-matrix.json`、`gate-*.log`、`safety-redteam.json`、`copy-audit.json`、`screening-report.pdf`、`deploy/deploy-check.json`（+ 备份 tar/compose/镜像日志）、`pages-smoke.json`、截图 54 张（4 条旅程 + 6 状态 mood + 筛查/墨侍/音乐/standalone）。
+
+---
+
+## 13. v2.1 改版验收：明亮主题 + 许可音频（独立复验）
+
+> 验收人：qa-verifier · 时间：2026-12-01 16:13–16:35 · 依据 task-19 / SPEC §10（聚焦新增风险 + 主题回归，不重跑全量 235）
+> **结论：通过（可交付）** —— 主题/对比度/音频/回归/Pages 全过；修复 1 处 enter kicker 对比度后，82 样本 **0 FAIL（最低 5.17:1）**。
+
+### 13.1 明亮主题（1440×900 + 390×844 逐屏）
+
+- 逐屏截图：两档视口各 18 屏（tutorial / enter / pre / mood / scene / line / ink+托盘 / post / reveal / gallery / about / report / agent / settings / history / screening / screeningReport）。
+- 整体亮度上升（新截图平均亮度 vs v2 暗色基线同屏）：11 屏可比，最小 Δ +0.200，全部上升；强黑底像素占比最大 0.0126（无强黑底残留）。
+- 对比度（WCAG AA，9 屏 82 样本）：**0 FAIL，最低 5.17:1**（大字 3:1 例外）。
+  - 修复前唯一 FAIL：enter 屏 `.screen--enter .kicker`（「宋元水墨 · 数字小馆」）浅米色暗色残留 1.08:1；Lead 修复为 `color: var(--ink-faint); text-shadow: none` 后复验通过（进入最低样本 ≥5:1）。
+  - 已知残留：`css/steps.css` L66/82/117/1190/1204/1223 仍有暗色主题旧规则，但计算样式实测均无对比 FAIL，记「已知残留、计算样式已通过」，建议后续清理。
+- 六套 tone：tone id 6 个不重复；截图平均色两两最小距离 **5.1**（阈值 3）→ 仍可区分。
+- 320/375/430 横向探针：scrollWidth == innerWidth，无横向溢出。
+- 0 console error / 0 pageerror / 0 外站请求 / 0 HTTP≥400（theme.json）。
+
+亮度对比（1440，Δ = 新 − 旧暗色基线）：
+
+| 屏 | 新 meanLum | 旧 meanLum | Δ | 黑底像素占比 |
+|---|---|---|---|---|
+| tutorial | 0.870 | — | — | 0.0002 |
+| enter | 0.815 | 0.099 | +0.716 | 0.0058 |
+| pre | 0.839 | 0.109 | +0.730 | 0.0008 |
+| mood | 0.816 | 0.073 | +0.742 | 0.0009 |
+| scene | 0.675 | 0.140 | +0.535 | 0.0126 |
+| line | 0.674 | 0.278 | +0.395 | 0.0010 |
+| ink | 0.596 | 0.396 | +0.200 | 0.0004 |
+| inkTray | 0.618 | — | — | 0.0006 |
+| post | 0.780 | 0.097 | +0.682 | 0.0006 |
+| reveal | 0.771 | 0.091 | +0.680 | 0.0012 |
+| gallery | 0.868 | 0.013 | +0.855 | 0.0001 |
+| about | 0.847 | 0.010 | +0.837 | 0.0000 |
+| report | 0.872 | 0.095 | +0.778 | 0.0012 |
+| agent | 0.462 | — | — | 0.0054 |
+| settings | 0.878 | — | — | 0.0008 |
+| history | 0.881 | — | — | 0.0004 |
+| screening | 0.884 | — | — | 0.0007 |
+| screeningReport | 0.864 | — | — | 0.0077 |
+
+### 13.2 音频验收（古琴《流水》，CC BY 2.5）
+
+| 项 | 实测 | 判据 | 结论 |
+|---|---|---|---|
+| 文件 | 1110213 B（1.06MB） | ≤1.6MB | ✅ |
+| 时长 / 编码 / 采样率 / 声道 | 90s / aac / 48000Hz / 2ch | 90s / AAC / 48k / stereo | ✅ |
+| 码率 | 99kbps | ~96k | ✅ |
+| 响度 I / 真峰 TP | -20.32 LUFS / -4.86 dBFS | −20±1 / ≤−3 | ✅ |
+| 90s 循环首尾 2s 能量差 | 0.08 dB | ≤1dB | ✅ |
+| 许可与署名 | Charlie Huang=true / CC BY 2.5=true / Wikimedia 文件页=true / edited by ink-museum=true / content credit=true / 溪山程序合成=true | 全 true | ✅ |
+| 浏览器 | 无自动播放 → data-audio-state=playing → 切曲到溪山 → 音量持久化 → off/paused；local http 200（1110213 B）；0 console error / 0 外链 | 全过 | ✅ |
+
+音频检查：22 checks / 22 PASS / 0 FAIL（audio.json）。
+
+### 13.3 主题回归（不重跑全量 235）
+
+`node tests/e2e/run.mjs --suite=v2 --strict --only=screening,agent,standalone` → **67/67 PASS / 0 FAIL（exit 0）**（regression/result.json）：
+- 筛查 16 题：进度「第 1 题，共 16 题」、上一题、备注截断 80、报告；PHQ-9 **13** / GAD-7 **10** 与金标准一致；item9>0 → safety.flag=true 且含危机资源；含「不是诊断」；打印 PDF **67198B**；本机存储分数一致；历史列表/SVG 趋势/删除。
+- 墨侍：首屏边界「不是医生」、local 脚本回复、禁语 0、危机固定回复含 **12356/120/110**、危机后不追问、清空、0 网络请求。
+- 教程/standalone：教程自动弹可跳；standalone file:// 教程→mood→落墨→收卷→报告→墨侍→筛查入口；0 console error；0 未内联 file:// 引用。
+- 门禁：npm test **264/264 PASS**；validate-content / lint-copy / check-encoding PASS；build-standalone PASS（7,678,825B = 7,499KB，30 模块）；改动 JS `node --check` 全过。
+- 资产预算：全站 6.26MB ≤8MB；音频 2.21MB ≤3MB。
+
+### 13.4 Pages 线上最终版（commit a4c0e3c）
+
+Pages 冒烟：**18/18 PASS / 0 FAIL** —— theme-color `#f5f0e5`、color-scheme light、线上 `css/steps.css` enter kicker 已修复、线上 base.css 浅纸变量、首页/教程/心迹/16 题报告/墨侍/声音、线上音频 1,110,213B、0 console error/pageerror/外链/HTTP≥400；截图 `pages-home/screening/report/agent/audio.png`。
+
+### 13.5 产物与未测项
+
+- 证据：`_qa-artifacts/bright-audio-v1/` —— `theme.json`（45 checks）、`contrast2.json`（9 屏 82 样本）、`audio.json`（22 checks）、`pages.json`（18 checks）、`regression/result.json`（67 checks）、截图 60+（逐屏 ×2 视口、6 tone、9 对比度屏、5 页线上）、`screening-report.pdf`。
+- 测试脚本（可复跑）：`tests/e2e/bright-v1-theme.mjs` / `bright-v1-contrast.mjs` / `bright-v1-audio.mjs` / `bright-v1-pages.mjs`。
+- 未测：真实移动设备/Safari/Firefox（Chrome 158 headless + CDP 触摸）；音频主观听感（仅客观指标 + 循环接缝 + 实播）；Docker 镜像重建（沿用 v2.0 结论）。
+- 观感观察（非 FAIL，不计入判定）：tutorial 浮层以浅纸纱覆盖（内容对比度达标），背景正文仍隐约透出，视觉上偏「淡」；建议后续可加纸面卡或更实遮罩（不阻塞本轮验收）。
+
+### 13.6 结论
+
+- 明亮主题：**PASS**（亮度上升、无黑底残留、82/82 对比度样本达标、六 tone 可区分、无溢出、0 错误）
+- 音频：**PASS**（许可合规 CC BY 2.5、响度/真峰/接缝/体积全达标、浏览器实播与切曲/音量/关闭全过）
+- 主题回归：**PASS**（67/67，16 题金标准 13/10、打印、危机、教程、standalone 不变）
+- Pages 线上：**PASS**（18/18）
+- 阻塞项：无；修复记录 1 条（enter kicker 对比度，已修复并复验）。

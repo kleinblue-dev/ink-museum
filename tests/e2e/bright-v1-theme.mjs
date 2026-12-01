@@ -300,8 +300,7 @@ const server = await spawnQaServer({ baseURL: STATIC, entryRel: 'scripts/serve-s
 const { browser } = await launchBrowser({ headless: true });
 const report = { kind: 'ink-museum-bright-theme-v1', capturedAt: nowIso(), viewports: [], checks, screens: [], samples: [], tones: [], overflow: [] };
 try {
-  await rm(OUT, { recursive: true, force: true }).catch(() => {});
-  await mkdir(OUT, { recursive: true });
+  await mkdir(OUT, { recursive: true }); // 不清理整个产物目录，避免误删其它套件证据
   // 1440 全量走查
   let ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', timezoneId: 'Asia/Shanghai', colorScheme: 'light' });
   let page = await ctx.newPage(); page.setDefaultTimeout(15000);
