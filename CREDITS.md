@@ -1,7 +1,7 @@
 # 出处与授权 · CREDITS
 
 「墨馆」的场景背景取自 **Wikimedia Commons 公有领域**（PD-old / PD-Art / CC0）的中国宋元水墨名作；
-墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为**程序自合成**（无第三方录音）。
+墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为**古琴录音《流水》**（Charlie Huang 演奏，CC BY 2.5） + **程序自合成**溪山（水/风，无第三方录音）。
 所有背景由 `scripts/assets/fetch_and_compose.py` 自动下载、裁切、调色、压缩；
 环境声由 `scripts/audio/build_audio.py` 生成；两条管线均可复现，
 产物清单与机器可读出处见 `assets/CREDITS.json`。
@@ -94,16 +94,31 @@
   - `assets/bg/clearpeak-tall.webp` — 900×1440，164.9 KB
   - `assets/bg/clearpeak-thumb.webp` — 640×420，55.6 KB
 
-## 二、环境声（自合成，无第三方录音版权）
+## 二、环境声
+
+### 2.1 高山流水 · 古琴《流水》（真实录音，CC BY 2.5）
+
+- 曲目：**《流水》（Liu Shui，四川派）**，古琴独奏（传统曲目，曲谱出自《天聞閣琴譜》1876，公有领域）
+- 演奏 / 录音：**Charlie Huang（CharlieHuang）**，2006-04-15 自录于 Shaoyun Xuan, Birmingham, UK
+- 来源文件页：<https://commons.wikimedia.org/wiki/File:Liu_Shui.ogg>
+- 原始文件直链：<https://upload.wikimedia.org/wikipedia/commons/e/e0/Liu_Shui.ogg>
+- 许可证：**CC BY 2.5（Creative Commons Attribution 2.5；可商用，需署名 Charlie Huang）**　<https://creativecommons.org/licenses/by/2.5/>
+- 处理（衍生改动，ink-museum 制作）：在 493s 录音中自动选取安静且首尾能量接近的 90s 段（起始 381.0s，交叉淡化 4.0s）；段首与循环末尾等功率交叉淡化；叠极轻溪流（约 −26dB）；静态增益 + 软限幅归一化（避免动态 loudnorm 破坏循环首尾能量）；AAC 96kbps/48kHz 立体声。
+- **剪辑与循环为墨馆改动（ink-museum edited/looped version）；墨馆不是该录音的原始发布者。**
+- 署名建议（可直接引用）：*《流水》(Flowing Water), performed by Charlie Huang, Wikimedia Commons, CC BY 2.5; edited/looped version by ink-museum.*
+
+### 2.2 溪山（水 + 轻风，程序合成，无第三方录音）
+
+自合成：FFT 带限白噪（溪流低频滚动 / 水花中频 / 细高频）+ 整周期慢调制 LFO + 偶发水泡；风为低中频带限噪声 + 极慢湍流调制。不涉及任何第三方录音版权。
+
+### 实测（ffprobe + ebur128；文件由 `scripts/audio/build_audio.py` 生成）
 
 | 文件 | 时长 | 码率 | 大小 | 响度 I | 真峰 TP | 首尾 2s 能量差 |
 |---|---|---|---|---|---|---|
-| `assets/audio/gaoshan-water.m4a` | 90.00s | 98kbps | 1.05MB | -19.9 LUFS | -5.3 dBFS | +0.56 dB |
+| `assets/audio/gaoshan-water.m4a` | 90.00s | 99kbps | 1.06MB | -20.2 LUFS | -4.9 dBFS | +0.17 dB |
 | `assets/audio/stream.m4a` | 90.00s | 98kbps | 1.05MB | -20.0 LUFS | -7.6 dBFS | +0.73 dB |
 
-生成方式：输入为 `workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav`（53.5s 自合成古琴，2026-11-03 EP22）；
-循环用「起始相位 + 等功率交叉淡化」搜索保证首尾 2s 能量差 ≤1dB；噪声层（溪流/水花/轻风）由 numpy FFT 带限噪声 + 整周期慢调制合成；
-loudnorm 两遍归一化到 −20 LUFS / TP≤−3；AAC 96kbps / 48kHz 立体声。管线与实测见 `scripts/audio/README.md`。
+管线与重建方式见 `scripts/audio/README.md`；音频条目机器可读版见 `assets/CREDITS.json`（id: audio-gaoshan / audio-stream）。
 
 ## 三、程序生成资产（无第三方权利）
 
@@ -153,7 +168,7 @@ loudnorm 两遍归一化到 −20 LUFS / TP≤−3；AAC 96kbps / 48kHz 立体�
 | `assets/icons/icon-192.png` | 192×192 | 34.8 KB | 程序生成 |
 | `assets/icons/icon-512.png` | 512×512 | 198.1 KB | 程序生成 |
 | `assets/icons/og-image.webp` | 1200×630 | 177.1 KB | 程序生成 |
-| `assets/audio/gaoshan-water.m4a` | 90.00s / AAC | 1.05 MB | 高山流水（琴+溪）（自合成） |
+| `assets/audio/gaoshan-water.m4a` | 90.00s / AAC | 1.06 MB | 流水（Liu Shui，四川派）（自合成） |
 | `assets/audio/stream.m4a` | 90.00s / AAC | 1.05 MB | 溪山（水+风）（自合成） |
 
 ## 五、通用处理动作（图像）

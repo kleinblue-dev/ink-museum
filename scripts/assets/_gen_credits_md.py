@@ -60,7 +60,7 @@ A = lines.append
 A("# 出处与授权 · CREDITS")
 A("")
 A("「墨馆」的场景背景取自 **Wikimedia Commons 公有领域**（PD-old / PD-Art / CC0）的中国宋元水墨名作；")
-A("墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为**程序自合成**（无第三方录音）。")
+A("墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为**古琴录音《流水》**（Charlie Huang 演奏，CC BY 2.5） + **程序自合成**溪山（水/风，无第三方录音）。")
 A("所有背景由 `scripts/assets/fetch_and_compose.py` 自动下载、裁切、调色、压缩；")
 A("环境声由 `scripts/audio/build_audio.py` 生成；两条管线均可复现，")
 A("产物清单与机器可读出处见 `assets/CREDITS.json`。")
@@ -87,7 +87,31 @@ for w in WORKS:
         A(f"  - `assets/bg/{w['id']}-{kind}.webp` — {size}，{fmt_kb(p)}")
     A("")
 
-A("## 二、环境声（自合成，无第三方录音版权）")
+A("## 二、环境声")
+A("")
+A("### 2.1 高山流水 · 古琴《流水》（真实录音，CC BY 2.5）")
+A("")
+ga = credits.get("audio-gaoshan", {})
+src = ga.get("source", {})
+seg = ga.get("segment", {})
+A("- 曲目：**《流水》（Liu Shui，四川派）**，古琴独奏（传统曲目，曲谱出自《天聞閣琴譜》1876，公有领域）")
+A("- 演奏 / 录音：**Charlie Huang（CharlieHuang）**，2006-04-15 自录于 Shaoyun Xuan, Birmingham, UK")
+A(f"- 来源文件页：<{src.get('pageUrl', 'https://commons.wikimedia.org/wiki/File:Liu_Shui.ogg')}>")
+A(f"- 原始文件直链：<{src.get('fileUrl', 'https://upload.wikimedia.org/wikipedia/commons/e/e0/Liu_Shui.ogg')}>")
+A(f"- 许可证：**{ga.get('license', 'CC BY 2.5')}**　<{src.get('licenseUrl', 'https://creativecommons.org/licenses/by/2.5/')}>")
+A(f"- 处理（衍生改动，ink-museum 制作）：在 493s 录音中自动选取安静且首尾能量接近的 90s 段"
+  f"（起始 {seg.get('startSec', '—')}s，交叉淡化 {seg.get('fadeSec', '—')}s）；段首与循环末尾等功率交叉淡化；"
+  f"叠极轻溪流（约 −26dB）；静态增益 + 软限幅归一化（避免动态 loudnorm 破坏循环首尾能量）；AAC 96kbps/48kHz 立体声。")
+A("- **剪辑与循环为墨馆改动（ink-museum edited/looped version）；墨馆不是该录音的原始发布者。**")
+A("- 署名建议（可直接引用）：*《流水》(Flowing Water), performed by Charlie Huang, Wikimedia Commons, CC BY 2.5; "
+  "edited/looped version by ink-museum.*")
+A("")
+A("### 2.2 溪山（水 + 轻风，程序合成，无第三方录音）")
+A("")
+A("自合成：FFT 带限白噪（溪流低频滚动 / 水花中频 / 细高频）+ 整周期慢调制 LFO + 偶发水泡；"
+  "风为低中频带限噪声 + 极慢湍流调制。不涉及任何第三方录音版权。")
+A("")
+A("### 实测（ffprobe + ebur128；文件由 `scripts/audio/build_audio.py` 生成）")
 A("")
 A("| 文件 | 时长 | 码率 | 大小 | 响度 I | 真峰 TP | 首尾 2s 能量差 |")
 A("|---|---|---|---|---|---|---|")
@@ -100,9 +124,7 @@ for eid in ("audio-gaoshan", "audio-stream"):
     A(f"| `{rel}` | {d['durationSec']:.2f}s | {d['bitrate']/1000:.0f}kbps | "
       f"{d['bytes']/1024/1024:.2f}MB | {d['lufs']} LUFS | {d['truePeakDbfs']} dBFS | {d['loopSeamDb']:+.2f} dB |")
 A("")
-A("生成方式：输入为 `workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav`（53.5s 自合成古琴，2026-11-03 EP22）；")
-A("循环用「起始相位 + 等功率交叉淡化」搜索保证首尾 2s 能量差 ≤1dB；噪声层（溪流/水花/轻风）由 numpy FFT 带限噪声 + 整周期慢调制合成；")
-A("loudnorm 两遍归一化到 −20 LUFS / TP≤−3；AAC 96kbps / 48kHz 立体声。管线与实测见 `scripts/audio/README.md`。")
+A("管线与重建方式见 `scripts/audio/README.md`；音频条目机器可读版见 `assets/CREDITS.json`（id: audio-gaoshan / audio-stream）。")
 A("")
 
 A("## 三、程序生成资产（无第三方权利）")

@@ -762,29 +762,47 @@
     {
       "id": "audio-gaoshan",
       "work": {
-        "title": "高山流水（琴+溪）",
-        "titleEn": "Guqin & Stream",
-        "artist": "程序合成",
-        "generatedBy": "scripts/audio/build_audio.py"
+        "title": "流水（Liu Shui，四川派）",
+        "titleEn": "Flowing Water (Sichuan style)",
+        "artist": "Charlie Huang（CharlieHuang）（古琴演奏）",
+        "instrument": "古琴（guqin）",
+        "date": "2006-04-15，Shaoyun Xuan, Birmingham, UK（自录）",
+        "scoreSource": "《天聞閣琴譜》（1876，公有领域）"
       },
-      "license": "程序合成，无第三方录音版权；古琴素材为自合成 BGM",
+      "license": "CC BY 2.5（Creative Commons Attribution 2.5；可商用，需署名 Charlie Huang）",
+      "source": {
+        "platform": "Wikimedia Commons",
+        "fileTitle": "File:Liu Shui.ogg",
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Liu_Shui.ogg",
+        "fileUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Liu_Shui.ogg",
+        "license": "CC BY 2.5",
+        "licenseUrl": "https://creativecommons.org/licenses/by/2.5/",
+        "attribution": "《流水》(Flowing Water), performed by Charlie Huang, Wikimedia Commons, CC BY 2.5; this file is an edited/looped version made by ink-museum"
+      },
       "processing": [
-        "自合成：古琴素材取自 workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav（2026-11-03 自合成，无第三方录音）",
-        "循环：搜索起始相位与交叉淡化长度（2-5s，等功率），使首尾 2s 能量差 ≤1dB",
-        "噪声层：FFT 带限白噪（溪流低频滚动 / 水花中频 / 细高频）+ 整周期慢调制 LFO + 偶发水泡；风为低中频带限噪声 + 极慢湍流调制",
-        "古琴+溪流混音后过 35Hz 高通；水声层过 45Hz 高通",
-        "loudnorm 两遍（I=-20 LUFS, TP=-3 dBTP, LRA=11）→ AAC 96kbps / 48kHz / 立体声，+faststart"
+        "录音来源：Wikimedia Commons「File:Liu Shui.ogg」—《流水》(Liu Shui, 四川派)，古琴演奏 Charlie Huang，2006-04-15 自录于 Birmingham；曲谱出自《天聞閣琴譜》(1876)。许可 CC BY 2.5（需署名）。",
+        "裁剪：在 493s 录音中自动选「安静 + 首尾 2s 能量接近」的 90s 段（1s 步进扫描，接缝优先、兼顾安静度）",
+        "循环：段首与「循环结束后本应出现」的 3-4s 素材做等功率交叉淡化，使循环尾→头连续；首尾 2s 能量差 ≤1dB",
+        "叠层：极轻溪流噪声（约 -26dB 相对琴声 RMS，numpy 带限噪声 + 整周期慢调制），保留「琴与溪声」听感但不抢琴",
+        "35Hz 高通 → loudnorm 两遍（I=-20 LUFS, TP=-3 dBTP, LRA=11）→ AAC 96kbps / 48kHz / 立体声，+faststart",
+        "剪辑与循环为墨馆改动（ink-museum is not the original publisher of the recording）"
       ],
+      "segment": {
+        "startSec": 381.0,
+        "fadeSec": 4.0,
+        "predictedSeamDb": 0.0,
+        "segmentRmsDbfs": -24.0
+      },
       "derivatives": [
         {
           "kind": "audio",
           "file": "assets/audio/gaoshan-water.m4a",
-          "bytes": 1103353,
-          "bitrate": 98075,
+          "bytes": 1110213,
+          "bitrate": 98685,
           "durationSec": 90.0,
-          "lufs": -19.9,
-          "truePeakDbfs": -5.3,
-          "loopSeamDb": 0.56,
+          "lufs": -20.2,
+          "truePeakDbfs": -4.9,
+          "loopSeamDb": 0.17,
           "budgetBytes": 1638400,
           "ok": true
         }

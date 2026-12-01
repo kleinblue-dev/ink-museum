@@ -1,62 +1,84 @@
-﻿# scripts/audio · 环境声构建（自合成，无第三方录音）
+﻿# scripts/audio · 环境声构建（真实古琴录音 CC BY 2.5 + 程序合成溪山）
 
-本目录负责 V2_SPEC §7.2 的两条环境声：古琴+溪流（`gaoshan-water.m4a`）与水+轻风（`stream.m4a`），
-全部自合成、无第三方录音版权；音频条目与图片一起并入 `assets/CREDITS.json`。
+本目录负责 V2_SPEC §7.2 的两条环境声。**主干曲目已从「程序合成古琴」升级为许可明确的真实古琴录音**：
 
-产物：
+| 产物 | 来源 | 许可 |
+|---|---|---|
+| `assets/audio/gaoshan-water.m4a` | 《流水》(Liu Shui, 四川派) 古琴独奏，Charlie Huang 演奏（Wikimedia Commons `File:Liu Shui.ogg`） | **CC BY 2.5**（署名） |
+| `assets/audio/stream.m4a` | 程序合成水声 + 轻风（numpy，自合成） | 无第三方录音版权 |
 
-```
-assets/audio/gaoshan-water.m4a   90s 无缝循环 · AAC 96kbps · 48kHz 立体声 · ≤1.6MB · −20 LUFS / TP≤−3
-assets/audio/stream.m4a          90s 无缝循环 · AAC 96kbps · 48kHz 立体声 · ≤1.2MB · 同响度
-```
+> 选曲原则：只用 **PD / CC0 / CC BY** 且可商用的录音；**绝不下载商业平台上的商业录音**。
+> 曲目本身（传统琴曲）属公有领域，但录音另有许可；本目录只收许可明确的录音，并按 `assets/CREDITS.json` 记录。
 
 ## 用法（在 ink-museum/ 下）
 
 ```powershell
+# 默认 auto：优先用录音，失败回退自合成
 E:\AI\Python311\python.exe scripts\audio\build_audio.py
-E:\AI\Python311\python.exe scripts\audio\build_audio.py --only gaoshan   # 只出一条
+# 只重建古琴轨 / 只重建水声轨
+E:\AI\Python311\python.exe scripts\audio\build_audio.py --only gaoshan
 E:\AI\Python311\python.exe scripts\audio\build_audio.py --only stream
+# 强制用录音 / 强制用自合成 fallback
+E:\AI\Python311\python.exe scripts\audio\build_audio.py --only gaoshan --source recording
+E:\AI\Python311\python.exe scripts\audio\build_audio.py --only gaoshan --source synth
+# 忽略缓存重新下载录音（构建期需代理）
+E:\AI\Python311\python.exe scripts\audio\build_audio.py --only gaoshan --source recording --force-download
 ```
 
-依赖：numpy + ffmpeg/ffprobe（`E:\AI\bin\`，PATH 里有 ffmpeg 也行）。固定随机种子，重复运行输出一致。
+依赖：numpy + ffmpeg/ffprobe（`E:\AI\bin\`，或 PATH 中有 `ffmpeg`）。
+录音源文件缓存在 `scripts/audio/_cache/recordings/`（`.gitignore` 已忽略 `**/_cache/`）。
+固定随机种子与确定性处理，重复运行输出一致。
 
-## 输入
+## 输入与许可
 
-`workspace/ink_video/audio_gaoshan/gaoshan_bgm.wav`（53.5s 自合成古琴，48kHz/24bit/立体声）。
-文件缺失时脚本自动退回「程序化古琴」（五声音阶拨弦 + 梳状混响），保证管线可独立复现。
+- 首选录音：Wikimedia Commons **`File:Liu Shui.ogg`** — 《流水》(Liu Shui, 四川派)，古琴，**Charlie Huang** 演奏，
+  2006-04-15 自录于 Shaoyun Xuan, Birmingham；曲谱出自《天聞閣琴譜》(1876)。
+  文件页：<https://commons.wikimedia.org/wiki/File:Liu_Shui.ogg>；
+  多许可 **GFDL / CC BY-SA 3.0 / CC BY 2.5**，本项目选择 **CC BY 2.5**（可商用，需署名）。
+  直链：<https://upload.wikimedia.org/wikipedia/commons/e/e0/Liu_Shui.ogg>（约 5.1MB / 493s）。
+- 若录音缺失或下载失败，`--source auto` 会回退到内置「程序化古琴」（五声音阶拨弦 + 梳状混响）；
+  此时产物为自合成、无第三方录音，脚本会在 CREDITS 中如实标注。
+- 水声轨（stream.m4a）始终为程序合成，无第三方录音。
 
-## 管线
+## 管线（录音轨 gaoshan-water.m4a）
 
-1. ffmpeg 解码输入 → float32 立体声 48k numpy；去掉首尾静音、统一峰值。
-2. **无缝循环**：搜索起始相位（0.25s 步进）与交叉淡化长度（2/3/4/5s，等功率），
-   把「循环结束后本应出现的那段」淡入到开头，使循环尾→循环头天然衔接；以首尾 2s 能量差最小为准则。
-   （冷知识：如果反过来把开头淡入，首尾 2s 能量差会到 2.5dB，验收会挂。）
-3. **噪声层**（numpy）：
-   - 溪流：低频滚动（55-420Hz，1/f^0.6）+ 中频水花（500-3200Hz）+ 细高频（4.2-12kHz），
-     3 个整周期 LFO 慢调制 + 偶发短衰减水泡（周期性摆放，首尾安全），左右去相关。
-   - 轻风：低中频带限噪声（120-1500Hz）+ 低频湍流（40-260Hz），2/3/1 整周期极慢调制。
-   - 所有 LFO 用「整周期数」保证 90s 循环无缝。
-4. 混音：gaoshan = 古琴 0.62 + 溪流 0.16；stream = 水 0.72 + 风 0.28；分别过 35Hz/45Hz 高通。
-5. 写 float32 raw → ffmpeg 转 24bit WAV → **loudnorm 两遍**（I=−20 LUFS / TP=−3 dBTP / LRA=11，
-   第二遍用第一遍 measured_* 线性归一化）→ AAC 96kbps + `+faststart`。
-6. **验收打印**：ffprobe 时长/码率/声道/大小、ffmpeg ebur128 测 I/TP/LRA、解码后再算首尾 2s 能量差与循环接点跳变；
-   体积/响度/TP/能量差任一不达标脚本以非 0 退出。
+1. 下载/缓存录音原文件（先写 `.tmp` 再原子替换），ffmpeg 解码为 48kHz 立体声 float32。
+2. **选段**：在 493s 录音中以 1s 步进扫描 90s 窗口（交叉淡化候选 3/4s），
+   评分 = 首尾 2s 能量差 + 安静度权重，选「安静且循环接缝最小」的段（当前选到起始 381s）。
+3. **无缝循环**：段首 4s 与「循环结束后本应出现」的素材做等功率交叉淡化（循环尾→头连续）。
+4. **极轻溪流**：numpy 带限噪声（约 −26dB 相对琴声 RMS）叠加，保留「琴与溪声」听感但不抢琴。
+5. **响度归一化（关键坑）**：**不能用 ffmpeg loudnorm 动态模式**——它会按时间变增益，
+   把安静段抬高 ~6dB，导致循环首尾能量差从 0dB 变成 5.9dB（验收挂）。
+   改为「静态增益 + tanh 软限幅」迭代到 I=−20 LUFS / TP≤−3（不留时间变化，接缝不破）。
+6. 35Hz 高通 → AAC 96kbps / 48kHz / 立体声 + faststart（先写 `.tmp` 再原子替换）。
+7. **验收打印**：ffprobe 时长/码率/声道/大小、ebur128 测 I/TP/LRA、解码后首尾 2s 能量差与接点跳变；
+   体积/响度/TP/接缝任一不达标 → 非 0 退出。
+
+## 管线（水声轨 stream.m4a）
+
+自合成：FFT 带限白噪（溪流 55-420Hz 滚动 / 中频水花 / 4.2-12kHz 细高频）+ 整周期慢调制 LFO + 周期性水泡；
+风为 120-1500Hz + 40-260Hz 湍流；45Hz 高通 → loudnorm 两遍 → AAC 96kbps。
+（水声轨是平稳噪声，loudnorm 动态增益对它的循环接缝影响很小，仍用两遍 loudnorm。）
 
 ## 当前实测（2026-12-01）
 
 | 文件 | 时长 | 码率 | 大小 | I (LUFS) | TP (dBFS) | 首尾 2s 差 |
 |---|---|---|---|---|---|---|
-| gaoshan-water.m4a | 90.00s | 98kbps | 1.05MB | −19.9 | −5.3 | +0.56dB |
+| gaoshan-water.m4a | 90.00s | 99kbps | 1.06MB | −20.2 | −4.9 | +0.17dB |
 | stream.m4a | 90.00s | 98kbps | 1.05MB | −20.0 | −7.6 | +0.73dB |
+
+（录音轨 I/TP 以最终重跑打印为准；验收阈值：I=−20±1，TP≤−3，首尾 2s ≤1dB，大小 ≤1.6MB。）
 
 ## 浏览器侧约定
 
-- 只用 `<audio loop>` + AAC(.m4a)；失败静默隐藏，不自动播放（首次点击后才加载/播放，见 content/audio.js 与前端）。
-- 声音版权：全部自合成，无第三方录音；替换录音时必须更新 CREDITS 并确认授权。
+- `<audio loop>` + AAC(.m4a)；失败静默隐藏，不自动播放（首次点击后才加载/播放）。
+- 声音版权：古琴录音 CC BY 2.5（需署名 Charlie Huang）；本文件为墨馆剪辑/循环衍生版本；
+  水声轨为程序合成。替换录音时必须同步更新 `assets/CREDITS.json`、`CREDITS.md` 与 `content/audio.js`。
 
 ## 排错
 
-- `命令失败: ffmpeg`：确认 `E:\AI\bin\ffmpeg.exe` 存在或 ffmpeg 在 PATH。
-- 首尾 2s 能量差超标：`choose_loop_params` 会在 2/3/4/5s 淡化长度里择优；若仍超标，说明素材有明显强弱段，
-  可换输入素材或调 `fade_candidates`/`step_sec`。
-- 响度/TP 不达标：检查 loudnorm 第二遍是否拿到第一遍 JSON（脚本会打印 measured 值）；不要跳过两遍直接单遍。
+- `录音下载失败`：构建期需 `$env:HTTPS_PROXY='http://127.0.0.1:7897'`；或先手动把 `Liu_Shui.ogg` 放到
+  `scripts/audio/_cache/recordings/`；否则用 `--source synth` 回退自合成。
+- 首尾 2s 能量差超标：多半是响度处理用了动态增益（loudnorm 动态模式）——必须用本脚本的静态归一化。
+- 响度/TP 不达标：`normalize_static()` 会自动迭代；若仍不达标，检查限幅阈值的 AAC 过冲余量（约 0.5-0.8dB）。
+- `命令失败: ffmpeg`：确认 `E:\AI\bin\ffmpeg.exe` 存在或在 PATH 中。

@@ -720,3 +720,225 @@ body[data-step="enter"] .agent-fab {
     font-size: 11.5px;
   }
 }
+/* ==========================================================================
+   v2.1 明亮宋画馆 —— 浮层浅色覆盖（P3：overlay/gallery/about/tutorial/lightbox/agent fab）
+   ========================================================================== */
+
+.overlay {
+  background:
+    radial-gradient(120% 100% at 50% 0%, #faf6ee 0%, #f7f2e7 56%, #efe8da 100%);
+}
+
+.overlay-head {
+  border-bottom-color: var(--line-ink);
+}
+
+.overlay-title {
+  color: var(--ink-text);
+}
+
+.overlay-sub {
+  color: var(--ink-faint);
+}
+
+.overlay-close {
+  color: var(--ink-muted);
+  border-bottom-color: var(--line-ink);
+}
+
+.overlay-close:hover {
+  color: var(--ink-text);
+  border-bottom-color: var(--line-ink-strong);
+}
+
+.overlay-body {
+  scrollbar-color: rgba(29, 26, 22, 0.24) transparent;
+}
+
+.overlay-body::-webkit-scrollbar-thumb {
+  background: rgba(29, 26, 22, 0.2);
+}
+
+/* 印章：朱砂底 + 纸白字，保持醒目 */
+.seal-mark {
+  color: #f8f3e8;
+  text-shadow: 0 1px 1px rgba(60, 22, 16, 0.28);
+}
+
+/* ---------- 馆藏墙 ---------- */
+
+.gallery-empty {
+  color: var(--ink-muted);
+}
+
+.gallery-frame {
+  background: linear-gradient(150deg, #f7f2e8 0%, #ece4d4 100%);
+  box-shadow:
+    0 14px 26px -20px rgba(29, 26, 22, 0.4),
+    inset 0 0 0 1px rgba(29, 26, 22, 0.14);
+}
+
+.gallery-frame img {
+  filter: brightness(1.02) saturate(0.94);
+}
+
+.gallery-card:hover .gallery-frame img,
+.gallery-card:focus-visible .gallery-frame img {
+  filter: brightness(1.05) saturate(0.98);
+}
+
+.gallery-frame.is-missing {
+  background:
+    radial-gradient(80% 70% at 50% 30%, rgba(158, 59, 46, 0.05), transparent 72%),
+    linear-gradient(160deg, #f7f2e8 0%, #efe8da 55%, #e9e1d0 100%);
+}
+
+.gallery-name {
+  color: var(--ink-muted);
+}
+
+.gallery-note {
+  color: var(--ink-faint);
+}
+
+.tag {
+  color: var(--ink-faint);
+  border-color: var(--line-ink);
+}
+
+.tag--local {
+  color: var(--seal);
+  border-color: var(--seal-dim);
+}
+
+/* ---------- 单幅查看器 ---------- */
+
+.lightbox {
+  background: rgba(247, 242, 231, 0.96);
+}
+
+.lightbox img {
+  background: var(--surface-paper);
+  box-shadow: 0 30px 70px -36px rgba(29, 26, 22, 0.45);
+}
+
+.lightbox-close {
+  color: var(--ink-muted);
+  border-bottom-color: var(--line-ink);
+}
+
+.lightbox-close:hover {
+  color: var(--ink-text);
+}
+
+/* ---------- 关于 ---------- */
+
+.about-section-title {
+  color: var(--ink-faint);
+}
+
+.about-text {
+  color: var(--ink-muted);
+}
+
+.about-version {
+  color: var(--ink-faint);
+}
+
+.about-clear {
+  color: var(--ink-muted);
+  border-bottom-color: var(--line-ink);
+}
+
+.about-clear:hover {
+  color: var(--seal);
+  border-bottom-color: var(--seal-dim);
+}
+
+/* ---------- 新手教程浮层 ---------- */
+
+.tutorial-head {
+  border-bottom-color: var(--line-ink);
+}
+
+.tutorial-dot {
+  background: rgba(29, 26, 22, 0.2);
+}
+
+.tutorial-dot.is-done {
+  background: rgba(29, 26, 22, 0.45);
+}
+
+.tutorial-title {
+  color: var(--ink-text);
+}
+
+.tutorial-line {
+  color: var(--ink-muted);
+}
+
+.tutorial-step {
+  border-color: var(--line-ink);
+  background: rgba(247, 242, 231, 0.72);
+}
+
+.tutorial-step-label {
+  color: var(--ink-text);
+}
+
+.tutorial-step-line {
+  color: var(--ink-faint);
+}
+
+.tutorial-paper {
+  background:
+    radial-gradient(80% 70% at 40% 30%, rgba(255, 255, 255, 0.55), transparent 70%),
+    linear-gradient(150deg, #f7f2e8 0%, #ece4d4 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(29, 26, 22, 0.16),
+    0 14px 30px -22px rgba(29, 26, 22, 0.4);
+}
+
+.tutorial-demo-hint {
+  color: var(--ink-faint);
+}
+
+.tutorial-demo-hint.is-done {
+  color: var(--seal);
+}
+
+.tutorial-audio-btn {
+  color: var(--ink-muted);
+  border-color: var(--line-ink);
+  background: rgba(247, 242, 231, 0.72);
+}
+
+.tutorial-audio-btn:hover {
+  color: var(--ink-text);
+  border-color: var(--line-ink-strong);
+}
+
+.tutorial-audio-btn.is-on,
+.tutorial-audio-btn[aria-pressed="true"] {
+  color: var(--ink-text);
+  border-color: var(--seal-dim);
+  background: rgba(158, 59, 46, 0.1);
+}
+
+.tutorial-foot {
+  border-top-color: var(--line-ink);
+}
+
+/* ---------- 墨侍浮动入口 ---------- */
+
+.agent-fab {
+  color: var(--ink-muted);
+  border-color: var(--line-ink);
+  background: rgba(247, 242, 231, 0.92);
+  box-shadow: 0 12px 26px -18px rgba(29, 26, 22, 0.4);
+}
+
+.agent-fab:hover {
+  color: var(--ink-text);
+  border-color: var(--seal-dim);
+}

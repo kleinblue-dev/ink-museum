@@ -22,97 +22,97 @@ const REP_TEXT = {
 
 const REP_STYLES = {
   panel: {
-    background: '#ece4d2',
-    color: '#1f1c18',
+    background: 'var(--surface-paper, #f7f2e7)',
+    color: 'var(--text-ink, #1d1a16)',
     'max-width': '920px',
     height: 'auto',
     'max-height': 'calc(100dvh - 40px)',
     margin: 'auto',
     padding: 'clamp(18px, 3vh, 30px) clamp(20px, 4vw, 44px)',
-    border: '1px solid rgba(31, 28, 24, 0.3)',
+    border: '1px solid var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
     'border-radius': '2px',
-    'box-shadow': '0 30px 90px -40px rgba(0, 0, 0, 0.95)'
+    'box-shadow': '0 30px 90px -40px rgba(29, 26, 22, 0.4)'
   },
-  head: { 'border-bottom': '1px solid rgba(31, 28, 24, 0.26)' },
-  title: { color: '#1f1c18' },
-  sub: { color: '#4f4839' },
-  close: { color: '#3a352d', 'border-bottom': '1px solid rgba(31, 28, 24, 0.34)' },
+  head: { 'border-bottom': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  title: { color: 'var(--text-ink, #1d1a16)' },
+  sub: { color: 'var(--text-ink-2, #5c5448)' },
+  close: { color: 'var(--text-ink, #1d1a16)', 'border-bottom': '1px solid var(--line-ink-strong, rgba(29, 26, 22, 0.3))' },
   side: { display: 'flex', 'flex-direction': 'column', 'align-items': 'flex-end', gap: '6px' },
   badge: {
     'align-self': 'flex-end',
     margin: '0',
     padding: '3px 11px 4px',
-    color: '#8f3226',
+    color: 'var(--seal, #9e3b2e)',
     'font-size': '11px',
     'letter-spacing': '0.24em',
     'text-indent': '0.12em',
-    border: '1px solid rgba(158, 59, 46, 0.62)',
+    border: '1px solid var(--seal-dim, rgba(158, 59, 46, 0.55))',
     'border-radius': '1px',
-    background: 'rgba(158, 59, 46, 0.08)'
+    background: 'var(--seal-wash, rgba(158, 59, 46, 0.12))'
   },
-  headTime: { margin: '0', color: '#4f4839', 'font-size': '11px', 'letter-spacing': '0.1em' },
+  headTime: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'letter-spacing': '0.1em' },
   section: { margin: '0 0 clamp(18px, 3vh, 28px)' },
   sectionTitle: {
     margin: '0 0 10px',
     'padding-bottom': '6px',
-    color: '#4f4839',
+    color: 'var(--text-ink-2, #5c5448)',
     'font-size': '11px',
     'font-weight': '400',
     'letter-spacing': '0.34em',
     'text-indent': '0.17em',
     border: '0',
-    'border-bottom': '1px solid rgba(31, 28, 24, 0.2)'
+    'border-bottom': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))'
   },
-  lead: { margin: '0', color: '#1f1c18', 'font-size': 'clamp(15px, 1.6vw, 17px)', 'line-height': '2', 'letter-spacing': '0.04em' },
+  lead: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': 'clamp(15px, 1.6vw, 17px)', 'line-height': '2', 'letter-spacing': '0.04em' },
   scales: { display: 'grid', 'grid-template-columns': 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'clamp(12px, 2vw, 18px)' },
   scaleCard: {
     padding: 'clamp(14px, 2.4vw, 20px)',
-    border: '1px solid rgba(31, 28, 24, 0.28)',
+    border: '1px solid var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
     'border-radius': '2px',
-    background: 'rgba(255, 255, 255, 0.4)'
+    background: 'var(--surface-paper-2, #efe8da)'
   },
-  scaleTitle: { margin: '0 0 8px', color: '#3a352d', 'font-size': '13px', 'letter-spacing': '0.16em', 'text-indent': '0.08em' },
+  scaleTitle: { margin: '0 0 8px', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.16em', 'text-indent': '0.08em' },
   scaleTotal: { display: 'flex', 'align-items': 'baseline', gap: '8px', margin: '0 0 4px' },
-  scaleNumber: { color: '#1f1c18', 'font-size': '34px', 'font-weight': '400', 'line-height': '1.1', 'letter-spacing': '0.02em' },
-  scaleUnit: { color: '#4f4839', 'font-size': '11px', 'letter-spacing': '0.22em' },
-  scaleBand: { margin: '0 0 8px', color: '#3a352d', 'font-size': '12.5px', 'letter-spacing': '0.06em' },
-  scaleSentence: { margin: '0', color: '#2c2822', 'font-size': '12.5px', 'line-height': '1.9' },
-  sleep: { margin: '14px 0 0', 'padding-top': '12px', border: '0', 'border-top': '1px solid rgba(31, 28, 24, 0.18)' },
-  sleepTitle: { margin: '0 0 4px', color: '#3a352d', 'font-size': '13px', 'letter-spacing': '0.1em' },
-  sleepLine: { margin: '0', color: '#2c2822', 'font-size': '12.5px', 'line-height': '1.9' },
+  scaleNumber: { color: 'var(--text-ink, #1d1a16)', 'font-size': '34px', 'font-weight': '400', 'line-height': '1.1', 'letter-spacing': '0.02em' },
+  scaleUnit: { color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'letter-spacing': '0.22em' },
+  scaleBand: { margin: '0 0 8px', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'letter-spacing': '0.06em' },
+  scaleSentence: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'line-height': '1.9' },
+  sleep: { margin: '14px 0 0', 'padding-top': '12px', border: '0', 'border-top': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  sleepTitle: { margin: '0 0 4px', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.1em' },
+  sleepLine: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'line-height': '1.9' },
   stats: { display: 'flex', 'flex-direction': 'column', gap: '7px', margin: '0 0 10px' },
   statRow: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'baseline', gap: '4px 14px' },
-  statLabel: { 'min-width': '64px', color: '#4f4839', 'font-size': '11.5px', 'letter-spacing': '0.22em' },
-  statValue: { color: '#1f1c18', 'font-size': '13.5px', 'letter-spacing': '0.04em' },
-  exploratory: { margin: '0', color: '#4f4839', 'font-size': '11.5px', 'line-height': '1.9', 'letter-spacing': '0.04em' },
-  list: { margin: '0', padding: '0 0 0 1.1em', color: '#2c2822', 'font-size': '12.5px', 'line-height': '2' },
+  statLabel: { 'min-width': '64px', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'letter-spacing': '0.22em' },
+  statValue: { color: 'var(--text-ink, #1d1a16)', 'font-size': '13.5px', 'letter-spacing': '0.04em' },
+  exploratory: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'line-height': '1.9', 'letter-spacing': '0.04em' },
+  list: { margin: '0', padding: '0 0 0 1.1em', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'line-height': '2' },
   listItem: { margin: '0 0 2px' },
-  trendLine: { margin: '0', color: '#2c2822', 'font-size': '13px', 'line-height': '1.9' },
-  emotionFlow: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'baseline', gap: '6px 12px', margin: '0 0 8px', color: '#1f1c18', 'font-size': 'clamp(15px, 1.7vw, 18px)', 'letter-spacing': '0.08em' },
-  emotionStep: { color: '#1f1c18' },
-  emotionArrow: { color: '#9e3b2e' },
-  emotionSummary: { margin: '0 0 6px', color: '#2c2822', 'font-size': '13px', 'line-height': '1.95' },
-  emotionNote: { margin: '0', color: '#4f4839', 'font-size': '11.5px', 'letter-spacing': '0.04em' },
+  trendLine: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'line-height': '1.9' },
+  emotionFlow: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'baseline', gap: '6px 12px', margin: '0 0 8px', color: 'var(--text-ink, #1d1a16)', 'font-size': 'clamp(15px, 1.7vw, 18px)', 'letter-spacing': '0.08em' },
+  emotionStep: { color: 'var(--text-ink, #1d1a16)' },
+  emotionArrow: { color: 'var(--seal, #9e3b2e)' },
+  emotionSummary: { margin: '0 0 6px', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'line-height': '1.95' },
+  emotionNote: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'letter-spacing': '0.04em' },
   safety: {
     margin: '0 0 clamp(18px, 3vh, 28px)',
     padding: 'clamp(14px, 2.4vw, 20px) clamp(16px, 2.8vw, 24px)',
-    border: '1px solid rgba(158, 59, 46, 0.5)',
-    'border-left': '4px solid #9e3b2e',
+    border: '1px solid var(--seal-dim, rgba(158, 59, 46, 0.55))',
+    'border-left': '4px solid var(--seal, #9e3b2e)',
     'border-radius': '2px',
-    background: 'rgba(158, 59, 46, 0.09)'
+    background: 'var(--seal-wash, rgba(158, 59, 46, 0.12))'
   },
-  safetyHeadline: { margin: '0 0 8px', color: '#7f2d23', 'font-size': 'clamp(17px, 1.9vw, 19px)', 'letter-spacing': '0.1em' },
-  safetyLine: { margin: '0 0 4px', color: '#2c2822', 'font-size': '13.5px', 'line-height': '1.95' },
-  safetyNote: { margin: '8px 0 0', color: '#4f4839', 'font-size': '11.5px', 'line-height': '1.8' },
+  safetyHeadline: { margin: '0 0 8px', color: 'var(--seal, #9e3b2e)', 'font-size': 'clamp(17px, 1.9vw, 19px)', 'letter-spacing': '0.1em' },
+  safetyLine: { margin: '0 0 4px', color: 'var(--text-ink, #1d1a16)', 'font-size': '13.5px', 'line-height': '1.95' },
+  safetyNote: { margin: '8px 0 0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'line-height': '1.8' },
   resources: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px 24px', margin: '12px 0 0' },
-  resource: { display: 'inline-flex', 'align-items': 'baseline', gap: '7px', color: '#1f1c18', 'font-size': '13px', 'letter-spacing': '0.04em' },
-  resourceLabel: { color: '#4f4839', 'font-size': '11px', 'letter-spacing': '0.16em' },
-  resourceValue: { color: '#8f3226', 'font-size': '20px', 'letter-spacing': '0.06em', 'text-decoration': 'none' },
-  doctorText: { margin: '0 0 10px', color: '#2c2822', 'font-size': '12.5px', 'line-height': '1.95' },
-  printHint: { margin: '10px 0 0', color: '#4f4839', 'font-size': '11px', 'letter-spacing': '0.04em' },
-  boundary: { margin: '0 0 10px', color: '#2c2822', 'font-size': '12.5px', 'line-height': '1.9' },
-  disclaimer: { margin: '10px 0 0', color: '#4f4839', 'font-size': '11px', 'line-height': '1.8' },
-  version: { margin: '8px 0 0', color: '#5c5545', 'font-size': '10.5px', 'letter-spacing': '0.08em' },
+  resource: { display: 'inline-flex', 'align-items': 'baseline', gap: '7px', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.04em' },
+  resourceLabel: { color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'letter-spacing': '0.16em' },
+  resourceValue: { color: 'var(--seal, #9e3b2e)', 'font-size': '20px', 'letter-spacing': '0.06em', 'text-decoration': 'none' },
+  doctorText: { margin: '0 0 10px', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'line-height': '1.95' },
+  printHint: { margin: '10px 0 0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'letter-spacing': '0.04em' },
+  boundary: { margin: '0 0 10px', color: 'var(--text-ink, #1d1a16)', 'font-size': '12.5px', 'line-height': '1.9' },
+  disclaimer: { margin: '10px 0 0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'line-height': '1.8' },
+  version: { margin: '8px 0 0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '10.5px', 'letter-spacing': '0.08em' },
   actions: {
     display: 'flex',
     'flex-wrap': 'wrap',
@@ -121,17 +121,17 @@ const REP_STYLES = {
     margin: 'clamp(20px, 3.4vh, 32px) 0 0',
     'padding-top': 'clamp(14px, 2.4vh, 22px)',
     border: '0',
-    'border-top': '1px solid rgba(31, 28, 24, 0.24)'
+    'border-top': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))'
   },
   button: {
-    color: '#1f1c18',
-    border: '1px solid rgba(31, 28, 24, 0.36)',
-    background: 'rgba(255, 255, 255, 0.42)'
+    color: 'var(--text-ink, #1d1a16)',
+    border: '1px solid var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
+    background: 'var(--surface-paper, #f7f2e7)'
   },
   buttonPrimary: {
-    color: '#7f2d23',
-    border: '1px solid rgba(158, 59, 46, 0.66)',
-    background: 'rgba(158, 59, 46, 0.1)'
+    color: 'var(--seal, #9e3b2e)',
+    border: '1px solid var(--seal-dim, rgba(158, 59, 46, 0.55))',
+    background: 'var(--seal-wash, rgba(158, 59, 46, 0.12))'
   }
 };
 
@@ -572,7 +572,7 @@ function repBuildSaveBlock(ctx, report, enabled) {
   repPaperStyle(saveButton, REP_STYLES.button);
   const status = el('p', {
     class: 'report-save-status',
-    style: { margin: '0', color: '#4f4839', 'font-size': '11.5px', 'line-height': '1.9', 'letter-spacing': '0.04em' }
+    style: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'line-height': '1.9', 'letter-spacing': '0.04em' }
   });
   if (!enabled) {
     saveButton.disabled = true;
@@ -734,6 +734,11 @@ export function openReport(ctx, report, opts) {
   });
   if (!wrapper) return null;
   wrapper.classList.add('report-overlay');
+  try {
+    wrapper.style.setProperty('background', 'var(--overlay-scrim-strong, rgba(247, 242, 231, 0.94))');
+  } catch (err) {
+    /* 遮罩样式失败不影响阅读 */
+  }
   wrapper.setAttribute('data-report-kind', report.kind || 'screening');
   if (report.safety && report.safety.flag) wrapper.classList.add('report-overlay--safety');
   const closeNode = wrapper.querySelector('.report-close');

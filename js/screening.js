@@ -13,14 +13,14 @@ import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } fro
 
 const SCRN_STYLES = {
   body: { display: 'flex', 'flex-direction': 'column', gap: '18px', 'padding-top': '6px' },
-  kicker: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
-  lead: { margin: '0', color: 'var(--ink-paper)', 'font-size': 'clamp(18px, 2.2vw, 24px)', 'line-height': '1.7', 'letter-spacing': '0.06em' },
-  line: { margin: '0', color: 'var(--ink-paper-3)', 'font-size': '13px', 'line-height': '2' },
+  kicker: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
+  lead: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': 'clamp(18px, 2.2vw, 24px)', 'line-height': '1.7', 'letter-spacing': '0.06em' },
+  line: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '13px', 'line-height': '2' },
   progress: { display: 'flex', 'flex-direction': 'column', gap: '8px' },
-  progressText: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11.5px', 'letter-spacing': '0.2em' },
-  progressTrack: { position: 'relative', height: '2px', background: 'var(--ink-line)', overflow: 'hidden' },
+  progressText: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11.5px', 'letter-spacing': '0.2em' },
+  progressTrack: { position: 'relative', height: '2px', background: 'var(--line-ink, rgba(29, 26, 22, 0.14))', overflow: 'hidden' },
   progressBar: { position: 'absolute', top: '0', left: '0', height: '100%', background: 'var(--seal)', transition: 'width 320ms var(--ease-ink)' },
-  prompt: { margin: '0', color: 'var(--ink-paper)', 'font-size': 'clamp(17px, 2vw, 22px)', 'font-weight': '400', 'line-height': '1.85', 'letter-spacing': '0.04em' },
+  prompt: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': 'clamp(17px, 2vw, 22px)', 'font-weight': '400', 'line-height': '1.85', 'letter-spacing': '0.04em' },
   options: { display: 'flex', 'flex-direction': 'column', gap: '10px', margin: '0', padding: '0', border: '0' },
   option: {
     display: 'flex',
@@ -29,37 +29,73 @@ const SCRN_STYLES = {
     width: '100%',
     'min-height': '52px',
     padding: '12px 18px',
-    color: 'var(--ink-paper-2)',
+    color: 'var(--text-ink, #1d1a16)',
     'font-family': 'var(--serif)',
     'font-size': '15px',
     'letter-spacing': '0.08em',
     'text-align': 'left',
-    border: '1px solid var(--ink-line)',
+    border: '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))',
     'border-radius': '2px',
-    background: 'rgba(20, 17, 13, 0.28)',
+    background: 'var(--surface-paper-2, #efe8da)',
     transition: 'border-color 220ms var(--ease-ink), background 220ms var(--ease-ink), color 220ms var(--ease-ink)'
   },
-  optionOn: { 'border-color': 'var(--seal)', background: 'rgba(158, 59, 46, 0.16)', color: 'var(--ink-paper)' },
-  foot: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'space-between', gap: '10px 18px', 'margin-top': 'auto', 'padding-top': '16px', border: '0', 'border-top': '1px solid var(--ink-line)' },
+  optionOn: { 'border-color': 'var(--seal)', background: 'var(--seal-wash, rgba(158, 59, 46, 0.12))', color: 'var(--text-ink, #1d1a16)' },
+  foot: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'space-between', gap: '10px 18px', 'margin-top': 'auto', 'padding-top': '16px', border: '0', 'border-top': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
   footGroup: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px 18px' },
   note: {
     width: '100%',
     'min-height': '92px',
     padding: '12px 14px',
-    color: 'var(--ink-paper)',
+    color: 'var(--text-ink, #1d1a16)',
     'font-family': 'var(--serif)',
     'font-size': '14px',
     'line-height': '1.8',
-    border: '1px solid var(--ink-line)',
+    border: '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))',
     'border-radius': '2px',
-    background: 'rgba(20, 17, 13, 0.35)',
+    background: 'var(--surface-paper-2, #efe8da)',
     resize: 'vertical'
   },
-  noteFoot: { display: 'flex', 'justify-content': 'space-between', gap: '12px', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.1em' },
+  noteFoot: { display: 'flex', 'justify-content': 'space-between', gap: '12px', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.1em' },
   consent: { display: 'flex', 'flex-direction': 'column', gap: '8px', margin: '4px 0 0' },
-  check: { display: 'flex', 'align-items': 'center', gap: '10px', color: 'var(--ink-muted)', 'font-size': '12.5px', 'line-height': '1.7', cursor: 'pointer' },
-  hint: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'line-height': '1.8' }
+  check: { display: 'flex', 'align-items': 'center', gap: '10px', color: 'var(--text-ink-2, #5c5448)', 'font-size': '12.5px', 'line-height': '1.7', cursor: 'pointer' },
+  hint: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'line-height': '1.8' }
 };
+
+
+const SCRN_THEME = {
+  paper: 'var(--surface-paper, #f7f2e7)',
+  ink: 'var(--text-ink, #1d1a16)',
+  ink2: 'var(--text-ink-2, #5c5448)',
+  lineStrong: 'var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
+  seal: 'var(--seal, #9e3b2e)',
+  sealDim: 'var(--seal-dim, rgba(158, 59, 46, 0.55))',
+  sealWash: 'var(--seal-wash, rgba(158, 59, 46, 0.12))',
+  scrim: 'var(--overlay-scrim-strong, rgba(247, 242, 231, 0.94))'
+};
+
+function scrnTheme(wrapper) {
+  if (!wrapper || !wrapper.style) return;
+  wrapper.style.setProperty('background', SCRN_THEME.scrim);
+  const panels = wrapper.querySelectorAll('.overlay-panel');
+  for (let i = 0; i < panels.length; i += 1) {
+    panels[i].style.setProperty('background', SCRN_THEME.paper);
+    panels[i].style.setProperty('color', SCRN_THEME.ink);
+    panels[i].style.setProperty('box-shadow', '0 24px 70px -48px rgba(29, 26, 22, 0.45)');
+  }
+  const buttons = wrapper.querySelectorAll('.btn');
+  for (let i = 0; i < buttons.length; i += 1) {
+    const node = buttons[i];
+    const primary = node.classList.contains('btn--primary');
+    node.style.setProperty('color', primary ? SCRN_THEME.seal : SCRN_THEME.ink);
+    node.style.setProperty('border-color', primary ? SCRN_THEME.sealDim : SCRN_THEME.lineStrong);
+    node.style.setProperty('background', primary ? SCRN_THEME.sealWash : 'transparent');
+  }
+  const closes = wrapper.querySelectorAll('.overlay-close');
+  for (let i = 0; i < closes.length; i += 1) {
+    closes[i].style.setProperty('color', SCRN_THEME.ink2);
+    closes[i].style.setProperty('border-bottom', '1px solid ' + SCRN_THEME.lineStrong);
+  }
+}
 
 function scrnTotalQuestions() {
   return PHQ9.items.length + GAD7.items.length;
@@ -157,21 +193,21 @@ function scrnOptionButtons(state, options, selectedValue, onChoose) {
       style: SCRN_STYLES.option,
       text: option.label
     });
-    if (selectedValue === option.value) node.style.setProperty('border-color', 'var(--seal)'), node.style.setProperty('background', 'rgba(158, 59, 46, 0.16)'), node.style.setProperty('color', 'var(--ink-paper)');
+    if (selectedValue === option.value) node.style.setProperty('border-color', 'var(--seal)'), node.style.setProperty('background', 'var(--seal-wash, rgba(158, 59, 46, 0.12))'), node.style.setProperty('color', 'var(--text-ink, #1d1a16)');
     node.addEventListener('click', () => {
       const siblings = group.querySelectorAll('.screening-option');
       for (let j = 0; j < siblings.length; j += 1) {
         siblings[j].classList.remove('is-selected');
         siblings[j].setAttribute('aria-pressed', 'false');
-        siblings[j].style.setProperty('border-color', 'var(--ink-line)');
-        siblings[j].style.setProperty('background', 'rgba(20, 17, 13, 0.28)');
-        siblings[j].style.setProperty('color', 'var(--ink-paper-2)');
+        siblings[j].style.setProperty('border-color', 'var(--line-ink, rgba(29, 26, 22, 0.14))');
+        siblings[j].style.setProperty('background', 'var(--surface-paper-2, #efe8da)');
+        siblings[j].style.setProperty('color', 'var(--text-ink, #1d1a16)');
       }
       node.classList.add('is-selected');
       node.setAttribute('aria-pressed', 'true');
       node.style.setProperty('border-color', 'var(--seal)');
-      node.style.setProperty('background', 'rgba(158, 59, 46, 0.16)');
-      node.style.setProperty('color', 'var(--ink-paper)');
+      node.style.setProperty('background', 'var(--seal-wash, rgba(158, 59, 46, 0.12))');
+      node.style.setProperty('color', 'var(--text-ink, #1d1a16)');
       onChoose(option.value);
     });
     group.appendChild(node);
@@ -181,7 +217,6 @@ function scrnOptionButtons(state, options, selectedValue, onChoose) {
 
 function scrnBuildIntro(state, wrapper, render) {
   const body = el('div', { class: 'screening-screen screening-intro', style: SCRN_STYLES.body });
-  body.appendChild(el('p', { class: 'screening-kicker', text: ASSESSMENT.title + ' · ' + ASSESSMENT.subtitle, style: SCRN_STYLES.kicker }));
   body.appendChild(el('h3', { class: 'screening-lead', text: SCREENING_UI.introTitle, style: SCRN_STYLES.lead }));
   const lines = Array.isArray(SCREENING_UI.introLines) ? SCREENING_UI.introLines : [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -504,7 +539,7 @@ function scrnSubmit(state, wrapper, render) {
 export function openScreening(ctx) {
   if (typeof document === 'undefined') return null;
   const state = scrnCreateState(ctx);
-  const panel = el('div', { class: 'overlay-panel screening-panel' });
+  const panel = el('div', { class: 'overlay-panel screening-panel', style: { background: 'var(--surface-paper, #f7f2e7)', color: 'var(--text-ink, #1d1a16)', 'box-shadow': '0 24px 70px -48px rgba(29, 26, 22, 0.45)' } });
   const head = el('header', { class: 'overlay-head screening-head' }, [
     el('div', { class: 'overlay-titles' }, [
       el('h2', { class: 'overlay-title', text: SCREENING_UI.title }),
@@ -526,6 +561,7 @@ export function openScreening(ctx) {
     else if (state.screen === 'q') body.appendChild(scrnBuildQuestion(state, wrapper, render));
     else if (state.screen === 'sleep') body.appendChild(scrnBuildSleep(state, wrapper, render));
     else body.appendChild(scrnBuildNote(state, wrapper, render));
+    scrnTheme(wrapper);
   };
   render();
   return wrapper;

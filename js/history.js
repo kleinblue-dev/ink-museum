@@ -12,10 +12,10 @@ import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } fro
 
 const HIST_STYLES = {
   body: { display: 'flex', 'flex-direction': 'column', gap: '22px' },
-  kicker: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
+  kicker: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
   section: { display: 'flex', 'flex-direction': 'column', gap: '10px' },
   sectionHead: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'baseline', 'justify-content': 'space-between', gap: '8px 14px' },
-  sectionTitle: { margin: '0', color: 'var(--ink-paper-2)', 'font-size': '13px', 'letter-spacing': '0.24em', 'text-indent': '0.12em' },
+  sectionTitle: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.24em', 'text-indent': '0.12em' },
   list: { display: 'flex', 'flex-direction': 'column', gap: '10px', margin: '0', padding: '0', 'list-style': 'none' },
   item: {
     display: 'flex',
@@ -24,28 +24,66 @@ const HIST_STYLES = {
     'justify-content': 'space-between',
     gap: '8px 14px',
     padding: '12px 14px',
-    border: '1px solid var(--ink-line)',
+    border: '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))',
     'border-radius': '2px',
-    background: 'rgba(20, 17, 13, 0.3)'
+    background: 'var(--surface-paper-2, #efe8da)'
   },
   itemMain: { display: 'flex', 'flex-direction': 'column', gap: '3px', 'min-width': '0' },
-  date: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.08em' },
-  title: { margin: '0', color: 'var(--ink-paper-2)', 'font-size': '13.5px', 'letter-spacing': '0.04em' },
-  tag: { display: 'inline-block', margin: '0 0 0 8px', padding: '0 6px', color: 'var(--seal-bright)', 'font-size': '10px', 'letter-spacing': '0.14em', border: '1px solid var(--seal-dim)', 'border-radius': '1px', 'vertical-align': 'middle' },
+  date: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.08em' },
+  title: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13.5px', 'letter-spacing': '0.04em' },
+  tag: { display: 'inline-block', margin: '0 0 0 8px', padding: '0 6px', color: 'var(--seal, #9e3b2e)', 'font-size': '10px', 'letter-spacing': '0.14em', border: '1px solid var(--seal-dim)', 'border-radius': '1px', 'vertical-align': 'middle' },
   actions: { display: 'flex', 'align-items': 'center', gap: '12px' },
-  action: { 'min-height': '38px', padding: '4px 2px', color: 'var(--ink-muted)', 'font-size': '12px', 'letter-spacing': '0.18em', 'border-bottom': '1px solid var(--ink-line)' },
-  deleteAction: { 'min-height': '38px', padding: '4px 2px', color: 'var(--ink-faint)', 'font-size': '12px', 'letter-spacing': '0.18em', 'border-bottom': '1px solid var(--ink-line)' },
-  empty: { margin: '0', padding: '18px 0', color: 'var(--ink-faint)', 'font-size': '12.5px', 'letter-spacing': '0.16em' },
+  action: { 'min-height': '38px', padding: '4px 2px', color: 'var(--text-ink-2, #5c5448)', 'font-size': '12px', 'letter-spacing': '0.18em', 'border-bottom': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  deleteAction: { 'min-height': '38px', padding: '4px 2px', color: 'var(--text-ink-3, #6f6759)', 'font-size': '12px', 'letter-spacing': '0.18em', 'border-bottom': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  empty: { margin: '0', padding: '18px 0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '12.5px', 'letter-spacing': '0.16em' },
   chartWrap: { padding: '10px 0 0', width: '100%', 'max-width': '720px', overflow: 'hidden' },
   chart: { display: 'block', width: '100%', height: 'auto' },
-  note: { margin: '0', color: 'var(--ink-faint)', 'font-size': '10.5px', 'line-height': '1.8', 'letter-spacing': '0.04em' },
+  note: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '10.5px', 'line-height': '1.8', 'letter-spacing': '0.04em' },
   legend: { display: 'flex', 'flex-wrap': 'wrap', gap: '6px 18px', margin: '2px 0 0' },
-  legendItem: { display: 'inline-flex', 'align-items': 'center', gap: '7px', color: 'var(--ink-muted)', 'font-size': '11px', 'letter-spacing': '0.14em' },
+  legendItem: { display: 'inline-flex', 'align-items': 'center', gap: '7px', color: 'var(--text-ink-2, #5c5448)', 'font-size': '11px', 'letter-spacing': '0.14em' },
   legendDot: { width: '10px', height: '2px', display: 'inline-block' }
 };
 
-const HIST_COLORS = { phq9: '#bf5743', gad7: '#d6c9b1' };
+const HIST_COLORS = { phq9: '#9e3b2e', gad7: '#6b5f4e' };
 const HIST_MAX = { phq9: 27, gad7: 21 };
+
+
+const HIST_THEME = {
+  paper: 'var(--surface-paper, #f7f2e7)',
+  ink: 'var(--text-ink, #1d1a16)',
+  ink2: 'var(--text-ink-2, #5c5448)',
+  ink3: 'var(--text-ink-3, #6f6759)',
+  line: 'var(--line-ink, rgba(29, 26, 22, 0.14))',
+  lineStrong: 'var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
+  seal: 'var(--seal, #9e3b2e)',
+  sealDim: 'var(--seal-dim, rgba(158, 59, 46, 0.55))',
+  sealWash: 'var(--seal-wash, rgba(158, 59, 46, 0.12))',
+  scrim: 'var(--overlay-scrim-strong, rgba(247, 242, 231, 0.94))'
+};
+
+function histTheme(wrapper) {
+  if (!wrapper || !wrapper.style) return;
+  wrapper.style.setProperty('background', HIST_THEME.scrim);
+  const panels = wrapper.querySelectorAll('.overlay-panel');
+  for (let i = 0; i < panels.length; i += 1) {
+    panels[i].style.setProperty('background', HIST_THEME.paper);
+    panels[i].style.setProperty('color', HIST_THEME.ink);
+    panels[i].style.setProperty('box-shadow', '0 24px 70px -48px rgba(29, 26, 22, 0.45)');
+  }
+  const buttons = wrapper.querySelectorAll('.btn');
+  for (let i = 0; i < buttons.length; i += 1) {
+    const node = buttons[i];
+    const primary = node.classList.contains('btn--primary');
+    node.style.setProperty('color', primary ? HIST_THEME.seal : HIST_THEME.ink);
+    node.style.setProperty('border-color', primary ? HIST_THEME.sealDim : HIST_THEME.lineStrong);
+    node.style.setProperty('background', primary ? HIST_THEME.sealWash : 'transparent');
+  }
+  const closes = wrapper.querySelectorAll('.overlay-close');
+  for (let i = 0; i < closes.length; i += 1) {
+    closes[i].style.setProperty('color', HIST_THEME.ink2);
+    closes[i].style.setProperty('border-bottom', '1px solid ' + HIST_THEME.lineStrong);
+  }
+}
 
 function histPad2(value) {
   return value < 10 ? '0' + value : String(value);
@@ -129,10 +167,10 @@ function histBuildRow(report, storage, ctx, refresh) {
   const openButton = button(SCREENING_UI.historyOpen, { class: 'history-open' });
   openButton.style.setProperty('min-height', '38px');
   openButton.style.setProperty('padding', '4px 2px');
-  openButton.style.setProperty('color', 'var(--ink-muted)');
+  openButton.style.setProperty('color', 'var(--text-ink-2, #5c5448)');
   openButton.style.setProperty('font-size', '12px');
   openButton.style.setProperty('letter-spacing', '0.18em');
-  openButton.style.setProperty('border-bottom', '1px solid var(--ink-line)');
+  openButton.style.setProperty('border-bottom', '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))');
   openButton.addEventListener('click', () => {
     const target = histFindReport(storage, report.id);
     if (target) openReport(ctx, target, {});
@@ -141,10 +179,10 @@ function histBuildRow(report, storage, ctx, refresh) {
   const deleteButton = button(SCREENING_UI.historyDelete, { class: 'history-delete' });
   deleteButton.style.setProperty('min-height', '38px');
   deleteButton.style.setProperty('padding', '4px 2px');
-  deleteButton.style.setProperty('color', 'var(--ink-faint)');
+  deleteButton.style.setProperty('color', 'var(--text-ink-3, #6f6759)');
   deleteButton.style.setProperty('font-size', '12px');
   deleteButton.style.setProperty('letter-spacing', '0.18em');
-  deleteButton.style.setProperty('border-bottom', '1px solid var(--ink-line)');
+  deleteButton.style.setProperty('border-bottom', '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))');
   let armed = false;
   let timer = 0;
   deleteButton.addEventListener('click', () => {
@@ -208,7 +246,7 @@ function histBuildChart(reports) {
   svg.style.setProperty('width', '100%');
   svg.style.setProperty('height', 'auto');
 
-  const axisColor = 'rgba(232, 224, 207, 0.2)';
+  const axisColor = 'rgba(29, 26, 22, 0.18)';
   for (let g = 0; g <= 2; g += 1) {
     const y = pad.t + (g / 2) * innerH;
     svg.appendChild(histSvg('line', { x1: pad.l, y1: y, x2: width - pad.r, y2: y, stroke: axisColor, 'stroke-width': '1' }));
@@ -295,10 +333,10 @@ function histCloudRow(item, ctx) {
   const openButton = button(SCREENING_UI.historyOpen, { class: 'history-open' });
   openButton.style.setProperty('min-height', '38px');
   openButton.style.setProperty('padding', '4px 2px');
-  openButton.style.setProperty('color', 'var(--ink-muted)');
+  openButton.style.setProperty('color', 'var(--text-ink-2, #5c5448)');
   openButton.style.setProperty('font-size', '12px');
   openButton.style.setProperty('letter-spacing', '0.18em');
-  openButton.style.setProperty('border-bottom', '1px solid var(--ink-line)');
+  openButton.style.setProperty('border-bottom', '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))');
   openButton.addEventListener('click', () => {
     if (!ctx || typeof ctx.getServerReport !== 'function' || !report.id) return;
     const task = ctx.getServerReport(report.id);
@@ -393,7 +431,7 @@ function histBuildCloudSection(ctx, onCleared) {
 export function openHistory(ctx) {
   if (typeof document === 'undefined') return null;
   const storage = histStorage(ctx);
-  const panel = el('div', { class: 'overlay-panel history-panel' });
+  const panel = el('div', { class: 'overlay-panel history-panel', style: { background: 'var(--surface-paper, #f7f2e7)', color: 'var(--text-ink, #1d1a16)', 'box-shadow': '0 24px 70px -48px rgba(29, 26, 22, 0.45)' } });
   const head = el('header', { class: 'overlay-head history-head' }, [
     el('div', { class: 'overlay-titles' }, [
       el('h2', { class: 'overlay-title', text: SCREENING_UI.history })
@@ -424,5 +462,6 @@ export function openHistory(ctx) {
   const wrapper = openOverlay(panel, { label: SCREENING_UI.history });
   if (!wrapper) return null;
   closeButton.addEventListener('click', () => closeOverlay(wrapper));
+  histTheme(wrapper);
   return wrapper;
 }

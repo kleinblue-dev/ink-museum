@@ -10,20 +10,67 @@ import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } fro
 
 const SET_STYLES = {
   body: { display: 'flex', 'flex-direction': 'column', gap: '26px' },
-  section: { display: 'flex', 'flex-direction': 'column', gap: '10px', 'padding-bottom': '20px', border: '0', 'border-bottom': '1px solid var(--ink-line)' },
-  title: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
+  section: { display: 'flex', 'flex-direction': 'column', gap: '10px', 'padding-bottom': '20px', border: '0', 'border-bottom': '1px solid var(--line-ink, rgba(29, 26, 22, 0.14))' },
+  title: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.34em', 'text-indent': '0.17em' },
   row: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', gap: '10px 16px' },
   toggle: { 'min-height': '44px', 'min-width': '112px' },
   trackRow: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px' },
-  trackDesc: { color: 'var(--ink-faint)', 'font-size': '10.5px', 'letter-spacing': '0.08em' },
+  trackDesc: { color: 'var(--text-ink-3, #6f6759)', 'font-size': '10.5px', 'letter-spacing': '0.08em' },
   volumeRow: { display: 'flex', 'align-items': 'center', gap: '12px' },
-  volumeLabel: { color: 'var(--ink-faint)', 'font-size': '11px', 'letter-spacing': '0.18em', 'min-width': '54px' },
-  value: { color: 'var(--ink-muted)', 'font-size': '11.5px', 'min-width': '38px' },
-  hint: { margin: '0', color: 'var(--ink-faint)', 'font-size': '11.5px', 'line-height': '1.9' },
-  text: { margin: '0', color: 'var(--ink-muted)', 'font-size': '12.5px', 'line-height': '2' },
+  volumeLabel: { color: 'var(--text-ink-3, #6f6759)', 'font-size': '11px', 'letter-spacing': '0.18em', 'min-width': '54px' },
+  value: { color: 'var(--text-ink-2, #5c5448)', 'font-size': '11.5px', 'min-width': '38px' },
+  hint: { margin: '0', color: 'var(--text-ink-3, #6f6759)', 'font-size': '11.5px', 'line-height': '1.9' },
+  text: { margin: '0', color: 'var(--text-ink-2, #5c5448)', 'font-size': '12.5px', 'line-height': '2' },
   actions: { display: 'flex', 'flex-wrap': 'wrap', gap: '10px 18px' },
-  version: { margin: '0', color: 'var(--ink-paper-2)', 'font-size': '13px', 'letter-spacing': '0.16em' }
+  version: { margin: '0', color: 'var(--text-ink, #1d1a16)', 'font-size': '13px', 'letter-spacing': '0.16em' }
 };
+
+
+const SETG_THEME = {
+  paper: 'var(--surface-paper, #f7f2e7)',
+  paper2: 'var(--surface-paper-2, #efe8da)',
+  ink: 'var(--text-ink, #1d1a16)',
+  ink2: 'var(--text-ink-2, #5c5448)',
+  ink3: 'var(--text-ink-3, #6f6759)',
+  line: 'var(--line-ink, rgba(29, 26, 22, 0.14))',
+  lineStrong: 'var(--line-ink-strong, rgba(29, 26, 22, 0.3))',
+  seal: 'var(--seal, #9e3b2e)',
+  sealDim: 'var(--seal-dim, rgba(158, 59, 46, 0.55))',
+  sealWash: 'var(--seal-wash, rgba(158, 59, 46, 0.12))',
+  scrim: 'var(--overlay-scrim-strong, rgba(247, 242, 231, 0.94))'
+};
+
+function setgTheme(wrapper) {
+  if (!wrapper || !wrapper.style) return;
+  wrapper.style.setProperty('background', SETG_THEME.scrim);
+  const panels = wrapper.querySelectorAll('.overlay-panel');
+  for (let i = 0; i < panels.length; i += 1) {
+    panels[i].style.setProperty('background', SETG_THEME.paper);
+    panels[i].style.setProperty('color', SETG_THEME.ink);
+    panels[i].style.setProperty('box-shadow', '0 24px 70px -48px rgba(29, 26, 22, 0.45)');
+  }
+  const buttons = wrapper.querySelectorAll('.btn');
+  for (let i = 0; i < buttons.length; i += 1) {
+    const node = buttons[i];
+    const primary = node.classList.contains('btn--primary');
+    node.style.setProperty('color', primary ? SETG_THEME.seal : SETG_THEME.ink);
+    node.style.setProperty('border-color', primary ? SETG_THEME.sealDim : SETG_THEME.lineStrong);
+    node.style.setProperty('background', primary ? SETG_THEME.sealWash : 'transparent');
+  }
+  const tracks = wrapper.querySelectorAll('.settings-track');
+  for (let i = 0; i < tracks.length; i += 1) {
+    const node = tracks[i];
+    const selected = node.classList.contains('is-selected');
+    node.style.setProperty('border-color', selected ? SETG_THEME.seal : SETG_THEME.line);
+    node.style.setProperty('background', selected ? SETG_THEME.sealWash : SETG_THEME.paper2);
+    node.style.setProperty('color', selected ? SETG_THEME.seal : SETG_THEME.ink);
+  }
+  const closes = wrapper.querySelectorAll('.overlay-close');
+  for (let i = 0; i < closes.length; i += 1) {
+    closes[i].style.setProperty('color', SETG_THEME.ink2);
+    closes[i].style.setProperty('border-bottom', '1px solid ' + SETG_THEME.lineStrong);
+  }
+}
 
 function setgStorage(ctx) {
   if (ctx && ctx.storage) return ctx.storage;
@@ -116,10 +163,10 @@ function setgBuildSound(ctx, render) {
       trackButton.style.setProperty('font-family', 'var(--serif)');
       trackButton.style.setProperty('font-size', '13px');
       trackButton.style.setProperty('text-align', 'left');
-      trackButton.style.setProperty('border', '1px solid ' + (selected ? 'var(--seal)' : 'var(--ink-line)'));
+      trackButton.style.setProperty('border', '1px solid ' + (selected ? 'var(--seal)' : 'var(--line-ink, rgba(29, 26, 22, 0.14))'));
       trackButton.style.setProperty('border-radius', '2px');
-      trackButton.style.setProperty('background', selected ? 'rgba(158, 59, 46, 0.14)' : 'rgba(20, 17, 13, 0.28)');
-      trackButton.style.setProperty('color', selected ? 'var(--ink-paper)' : 'var(--ink-muted)');
+      trackButton.style.setProperty('background', selected ? 'var(--seal-wash, rgba(158, 59, 46, 0.12))' : 'var(--surface-paper-2, #efe8da)');
+      trackButton.style.setProperty('color', selected ? 'var(--text-ink, #1d1a16)' : 'var(--text-ink-2, #5c5448)');
       trackButton.addEventListener('click', () => {
         const audio = ctx.audio;
         try {
@@ -247,7 +294,7 @@ function setgBuildAbout(ctx) {
 
 export function openSettings(ctx) {
   if (typeof document === 'undefined') return null;
-  const panel = el('div', { class: 'overlay-panel settings-panel' });
+  const panel = el('div', { class: 'overlay-panel settings-panel', style: { background: 'var(--surface-paper, #f7f2e7)', color: 'var(--text-ink, #1d1a16)', 'box-shadow': '0 24px 70px -48px rgba(29, 26, 22, 0.45)' } });
   const head = el('header', { class: 'overlay-head settings-head' }, [
     el('div', { class: 'overlay-titles' }, [
       el('h2', { class: 'overlay-title', text: CONTENT.settings.title }),
@@ -272,6 +319,7 @@ export function openSettings(ctx) {
     body.appendChild(setgBuildTutorial(ctx, wrapper));
     body.appendChild(setgBuildData(ctx, wrapper, render));
     body.appendChild(setgBuildAbout(ctx));
+    setgTheme(wrapper);
   };
   render();
   return wrapper;
