@@ -1,6 +1,6 @@
 {
   "name": "ink-museum",
-  "version": "2.0.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "墨馆 · 一座可以走进的水墨小馆（水墨自评 / 标准化筛查 / 可打印报告）",
@@ -10,11 +10,15 @@
     "validate": "node scripts/validate-content.mjs",
     "build:standalone": "node scripts/build-standalone.mjs",
     "qa": "node tests/e2e/run.mjs --suite=v2",
+    "qa:v21": "node tests/e2e/copy-audit.mjs --strict && node tests/e2e/v2-data-rights.mjs && node tests/e2e/v2-about-contact.mjs && node tests/e2e/v2-admin-ui.mjs && node tests/e2e/v2-deploy-check.mjs",
     "assets": "E:\\AI\\Python311\\python.exe scripts/assets/fetch_and_compose.py",
     "deploy": "powershell -ExecutionPolicy Bypass -File scripts/deploy-pages.ps1",
     "serve": "node scripts/serve-static.mjs",
-    "check": "node scripts/validate-content.mjs && node scripts/check-encoding.mjs && node scripts/lint-copy.mjs",
+    "check": "node scripts/validate-content.mjs && node scripts/check-encoding.mjs && node scripts/lint-copy.mjs && node scripts/check-size.mjs",
+    "check:size": "node scripts/check-size.mjs",
     "lint": "node scripts/lint-copy.mjs",
+    "backup": "node scripts/backup.mjs",
+    "backup:drill": "node scripts/backup-drill.mjs",
     "audio": "E:\\AI\\Python311\\python.exe scripts/audio/build_audio.py"
   }
 }

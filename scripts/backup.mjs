@@ -21,6 +21,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SERVER_VERSION } from '../server/config.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
@@ -38,6 +39,7 @@ const HELP = `墨馆 v2 · 备份脚本（零依赖 Node）
   --out-dir <dir>    备份输出目录（默认 ./backups，自动创建）
   --db <file>        显式指定 SQLite 数据库文件（默认在数据目录里探测 museum.db 等）
   --json             只输出一行机器可读 JSON 摘要（便于 CI/脚本）
+  --keep-days <n>    备份成功后删除早于 n 天的历史备份（正整数）
   --help, -h         显示本帮助
 
 备份内容：SQLite（VACUUM INTO 一致性快照）+ images/ + 可选 legacy/scrolls.jsonl + manifest.json
@@ -191,14 +193,18 @@ async function writeTarFile(targetPath, entriesIterator) {
 // 备份主流程
 // ---------------------------------------------------------------------------
 function parseArgs(argv) {
-  const options = { dataDir: null, outDir: null, dbPath: null, json: false, help: false };
+  const options = { dataDir: null, outDir: null, dbPath: null, json: false, help: false, keepDays: 0 };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--data-dir') options.dataDir = argv[++i];
     else if (arg === '--out-dir') options.outDir = argv[++i];
     else if (arg === '--db') options.dbPath = argv[++i];
-    else if (arg === '--json') options.json = true;
+    else if (arg === '--keep-days') {
+      const value = Number(argv[++i]);
+      if (!Number.isInteger(value) || value <= 0) throw new Error('--keep-days 必须是正整数');
+      options.keepDays = value;
+    } else if (arg === '--json') options.json = true;
     else throw new Error(`未知参数：${arg}（用 --help 查看）`);
   }
   return options;
@@ -278,6 +284,28 @@ async function vacuumDatabase(dbPath, targetPath, log) {
   } finally {
     db.close();
   }
+}
+
+/** 按 mtime 清理过期备份；只匹配本脚本的归档命名，避免误删其他文件 */
+export async function pruneBackups(outDir, keepDays) {
+  if (!Number.isInteger(keepDays) || keepDays <= 0) return [];
+  const names = await fsp.readdir(outDir).catch(() => []);
+  const cutoff = Date.now() - keepDays * 24 * 60 * 60 * 1000;
+  const pruned = [];
+  for (const name of names) {
+    if (!/^ink-museum-backup-\d{8}T\d{6}Z\.tar$/.test(name)) continue;
+    const abs = path.join(outDir, name);
+    try {
+      const stat = await fsp.stat(abs);
+      if (stat.mtimeMs < cutoff) {
+        await fsp.rm(abs, { force: true });
+        pruned.push(name);
+      }
+    } catch {
+      /* 文件已消失则跳过 */
+    }
+  }
+  return pruned.sort();
 }
 
 async function runBackup(options) {
@@ -367,7 +395,7 @@ async function runBackup(options) {
         format: FORMAT,
         formatVersion: FORMAT_VERSION,
         createdAt: new Date().toISOString(),
-        app: { name: 'ink-museum', version: '2.0.0' },
+        app: { name: 'ink-museum', version: SERVER_VERSION },
         dataDir,
         database: {
           file: dbInfo.file,
@@ -386,6 +414,8 @@ async function runBackup(options) {
     archiveBytes = await writeTarFile(tempArchive, entries());
     await fsp.rename(tempArchive, archivePath);
     const archiveSha256 = sha256Buffer(await fsp.readFile(archivePath));
+    const pruned = await pruneBackups(outDir, options.keepDays);
+    if (pruned.length > 0) log(`已清理 ${pruned.length} 份过期备份：${pruned.join(', ')}`);
 
     const summary = {
       ok: true,
@@ -396,6 +426,8 @@ async function runBackup(options) {
       database: { path: dbPath, file: dbInfo.file, snapshot: dbInfo.mode, integrity: dbInfo.integrity, tables: dbInfo.tables },
       images: { count: imageManifest.length, bytes: imageBytes },
       legacy: hasLegacy ? 'legacy/scrolls.jsonl' : null,
+      pruned,
+      prunedCount: pruned.length,
       createdAt: new Date().toISOString()
     };
     if (options.json) {

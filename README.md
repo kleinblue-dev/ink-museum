@@ -1,4 +1,4 @@
-﻿# 墨馆 ink-museum v2.0
+﻿# 墨馆 ink-museum v2.1.1
 
 **一座可以走进的水墨小馆。** 选一幅宋元名作，落一笔墨；可做一次标准化心理筛查，收一卷自己的画，拿走一份能打印的报告。
 
@@ -8,6 +8,21 @@
 - 方法：REA 拆解博物馆水墨展陈（[docs/REA_MUSEUM.md](docs/REA_MUSEUM.md)），v2 规格见 [docs/V2_SPEC.md](docs/V2_SPEC.md)
 
 > **筛查不是诊断。** 本产品提供自我观察与标准化筛查（PHQ-9 / GAD-7），不是医疗器械，不替代医生；报告仅供自我了解与就医沟通参考。详见 [docs/CLINICAL_BOUNDARIES.md](docs/CLINICAL_BOUNDARIES.md) 与 [docs/HOSPITAL_COLLAB.md](docs/HOSPITAL_COLLAB.md)。
+
+> **上线状态**：当前是可演示 / 内测 / 私有部署版本，不是可直接公开运营的医疗健康软件；公开上线前需完成运营方 A 级事项（域名/备案/主体/危机值守/密钥等），详见 [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) 与 [docs/RELEASE.md](docs/RELEASE.md) §7。
+
+## v2.1.1 变更摘要（在 v2.1.0 基础上）
+
+- 修复管理后台白屏：`js/admin/main.js` 的 `makeRequestId` 改从 `../api.js` 导入；`admin.html` 补 favicon，管理后台 13/13 E2E 通过。
+- 其余 v2.1.0 变更见下。
+
+## v2.1.0 变更摘要
+
+- **可运维**：结构化日志（text/json）、生产配置 fail-fast、health 浅检/深检/503、`/api/metrics`、管理端只读令牌与失败桶/审计。
+- **数据权利**：设置页/记录页可查看云端计数、导出本机或云端全部数据；删除云端数据改为确认浮层（失败可重试、带请求编号）。
+- **联系与出处**：关于页新增「联系与反馈」；出处统一标注古琴《流水》CC BY 2.5；报告确定性快照与量表逻辑不变。
+- **缓存与部署**：静态资源 ETag/304 与 Cache-Control 分级；nginx 两处 location 头统一由后端下发；备份保留期、恢复演练、日志轮转与容器加固。
+- **测试与门禁**：`npm test` 357+ 项全绿（以实际输出为准）；`npm run check` 含内容/编码/文案/行数四门禁；CI 覆盖 Node 22/24 与 Docker/systemd。详见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ---
 
@@ -20,6 +35,10 @@
 | 用后出心理报告（不用 MBTI） | PHQ-9 + GAD-7 + 睡眠影响 + 行为记录 → 可打印报告、历史趋势、JSON/CSV 导出；附「筛查不是诊断」与危机资源 |
 | 完整软件、可上线部署 | 静态前台 + 零依赖 Node/SQLite 后端（报告/历史/导出/管理）+ Docker/nginx/systemd/备份/CI + 隐私与安全文档 |
 | 心理智能体 + 高山流水白噪音 | 「墨侍」安全陪聊（脚本模式默认，可接本地/兼容 OpenAI 的 LLM；危机直接转介 12356/120）；古琴《流水》真实录音（CC BY 2.5）+ 自合成溪山 |
+
+**手机端**：同一网址自适应，扫码打开：
+
+![手机扫码](docs/screenshots/mobile-qr.png)
 
 ## 玩法
 

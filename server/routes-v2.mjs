@@ -1,7 +1,6 @@
 // 墨馆后端 · v2 路由（报告 / 历史 / 导出 / 删除 / 管理 / 墨侍）
 // 约定：所有响应 JSON；错误 {error:{code,message}}；新接口除注明外都要 X-Client-Id；
 //       报告只由 server/reports.mjs（进而 js/assessment/*）生成；管理端 ADMIN_TOKEN 空时一律 404。
-import crypto from 'node:crypto';
 import {
   HttpError,
   sendJson,
@@ -22,7 +21,6 @@ import {
 } from './reports.mjs';
 import { toReportMeta } from './store.mjs';
 import { normalizeMessages } from './agent-bridge.mjs';
-import { ipHashOf } from './db.mjs';
 
 const REPORT_ID_PATTERN = /^[A-Za-z0-9-]{4,80}$/;
 const REPORT_ID_ROUTE = /^\/api\/reports\/([^/]+)$/;
@@ -56,12 +54,6 @@ export function rowsToCsv(rows, columns = null) {
 export function rowsToJsonl(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return '';
   return rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
-}
-
-function safeEqual(a, b) {
-  const left = crypto.createHash('sha256').update(String(a)).digest();
-  const right = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(left, right);
 }
 
 function readHeaderValue(req, name) {
@@ -122,13 +114,15 @@ function readAgentContext(value) {
  * 创建 v2 路由表。
  * @param {{config: any, store: any, limiters: any, logger?: Console, now?: () => number, agent: any}} options
  */
-export function createV2Routes({ config, store, limiters, logger = console, now = Date.now, agent }) {
-  void logger;
+export function createV2Routes({ config, store, limiters, logger = console, now = Date.now, agent, adminAuth, metrics = null }) {
   const nowIso = () => new Date(now()).toISOString();
 
   function gate(limiter, req, res) {
     const result = limiter.consume(clientIp(req, config.trustProxy), now());
     if (result.allowed) return true;
+    res.__bucket = limiter.name ?? '?';
+    logger?.warn?.({ event: 'ratelimit.blocked', bucket: res.__bucket, rid: req.requestId ?? null, retryAfterSec: result.retryAfterSec });
+    metrics?.recordRateLimit?.(res.__bucket);
     sendError(req, res, 429, 'rate_limited', `请求太频繁，请 ${result.retryAfterSec} 秒后再试`, {
       'Retry-After': String(result.retryAfterSec)
     });
@@ -151,48 +145,16 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
     return text;
   }
 
-  function readAdminCredential(req) {
-    const authorization = readHeaderValue(req, 'authorization');
-    if (authorization !== null) {
-      const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-      if (match) return match[1].trim();
-    }
-    const token = readHeaderValue(req, 'x-admin-token');
-    if (token !== null && token.trim().length > 0) return token.trim();
-    return null;
-  }
-
-  /** none=没带凭证 / ok / invalid / disabled=服务端未配置 ADMIN_TOKEN */
-  function adminState(req) {
-    const credential = readAdminCredential(req);
-    if (!config.adminToken) return credential === null ? 'none' : 'disabled';
-    if (credential === null) return 'none';
-    return safeEqual(credential, config.adminToken) ? 'ok' : 'invalid';
-  }
-
-  function requireAdmin(req) {
-    // SPEC §4.3：ADMIN_TOKEN 未配置时管理端一律 404（不暴露端点存在性）
-    if (!config.adminToken) throw new HttpError(404, 'not_found', '没有这个接口');
-    const credential = readAdminCredential(req);
-    if (credential === null || !safeEqual(credential, config.adminToken)) {
-      throw new HttpError(401, 'unauthorized', '管理令牌无效');
-    }
-  }
-
-  function audit(req, action, target) {
-    store.insertAudit({
-      createdAt: nowIso(),
-      action,
-      target,
-      ipHash: ipHashOf(config.clientHashPepper, clientIp(req, config.trustProxy))
-    });
-  }
-
   async function createReport(req, res) {
     const body = await readJsonBody(req, { limit: config.maxReportBodyBytes });
     assertMaxDepth(body, config.maxNestedDepth);
     const headerClientId = clientIdFromHeader(req, { required: false });
-    const normalized = validateReportRequest(body, { headerClientId, maxNestedDepth: config.maxNestedDepth });
+    const normalized = validateReportRequest(body, {
+      headerClientId,
+      maxNestedDepth: config.maxNestedDepth,
+      consentVersion: config.consentVersion,
+      now
+    });
     const clientHash = store.clientHashOf(normalized.clientId);
     const createdAt = nowIso();
     const generatedAt = normalized.generatedAt ?? createdAt;
@@ -231,6 +193,7 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
         reasons: built.safetyReasons,
         source: 'report'
       });
+      logger?.info?.({ event: 'safety.event', source: 'report', reasons: built.safetyReasons, reportId, rid: req.requestId ?? null });
     }
     return sendJson(req, res, 201, { id: reportId, stored: true, report: built.report });
   }
@@ -260,7 +223,7 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
     if (id === null) throw new HttpError(404, 'report_not_found', '报告不存在');
     const format = String(url.searchParams.get('format') ?? 'json').toLowerCase();
     if (!EXPORT_FORMATS.has(format)) throw new HttpError(400, 'invalid_format', 'format 只能是 json|csv');
-    const state = adminState(req);
+    const state = adminAuth.adminState(req);
     if (state === 'invalid') throw new HttpError(401, 'unauthorized', '管理令牌无效');
     const record = store.getReport(id);
     if (state === 'ok') {
@@ -283,6 +246,51 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
       body: Buffer.from(csv, 'utf8'),
       contentType: 'text/csv; charset=utf-8',
       filename: `ink-museum-report-${record.id}.csv`
+    });
+  }
+
+  function clientSummary(req, res) {
+    const clientId = clientIdFromHeader(req, { required: true });
+    const clientHash = store.clientHashOf(clientId);
+    return sendJson(req, res, 200, {
+      reports: store.countReportsByClient(clientHash),
+      scrolls: store.countScrollsByClient(clientHash),
+      safetyEvents: store.countSafetyByClient(clientHash)
+    });
+  }
+
+  /** 去标识导出：只含本人报告/画卷/安全事件，不含 clientId 原文、哈希、备注原文、对话与 base64 图片 */
+  function exportClientData(req, res, url) {
+    const clientId = clientIdFromHeader(req, { required: true });
+    const format = String(url.searchParams.get('format') ?? 'json').toLowerCase();
+    if (!EXPORT_FORMATS.has(format)) throw new HttpError(400, 'invalid_format', 'format 只能是 json|csv');
+    const clientHash = store.clientHashOf(clientId);
+    const reports = store.listReportsByClient(clientHash, 200).map((record) => ({
+      report: record.report,
+      meta: toReportMeta(record)
+    }));
+    const date = nowIso().slice(0, 10);
+    if (format === 'csv') {
+      const csv = rowsToCsv(reports.map((item) => flattenReportForCsv(item.report)));
+      return sendAttachment(req, res, {
+        body: Buffer.from(csv, 'utf8'),
+        contentType: 'text/csv; charset=utf-8',
+        filename: `ink-museum-my-data-${date}.csv`
+      });
+    }
+    const scrolls = store.listScrollsByClient(clientHash, 200);
+    const safetyEvents = store.listSafetyEventsByClient(clientHash, 200);
+    return sendAttachment(req, res, {
+      body: Buffer.from(`${JSON.stringify({
+        exportedAt: nowIso(),
+        schemaVersion: '2.1.1',
+        app: 'ink-museum',
+        reports,
+        scrolls,
+        safetyEvents
+      }, null, 2)}\n`, 'utf8'),
+      contentType: 'application/json; charset=utf-8',
+      filename: `ink-museum-my-data-${date}.json`
     });
   }
 
@@ -313,13 +321,15 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
     const clientHash = clientId === null ? null : store.clientHashOf(clientId);
     const result = await agent.chat({ messages: normalized.messages, context, clientHash });
     if (result.safety && result.safety.flag) {
+      const reasons = Array.isArray(result.safety.reasons) ? result.safety.reasons : [];
       store.insertSafetyEvent({
         reportId: null,
         clientHash,
         createdAt: nowIso(),
-        reasons: result.safety.reasons,
+        reasons,
         source: 'agent'
       });
+      logger?.info?.({ event: 'safety.event', source: 'agent', reasons, reportId: null, rid: req.requestId ?? null });
     }
     return sendJson(req, res, 200, {
       reply: result.reply,
@@ -331,14 +341,17 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
   }
 
   function adminExport(req, res, url) {
-    requireAdmin(req);
+    adminAuth.requireAdmin(req, res, 'admin');
     const format = String(url.searchParams.get('format') ?? 'jsonl').toLowerCase();
     if (!ADMIN_EXPORT_FORMATS.has(format)) throw new HttpError(400, 'invalid_format', 'format 只能是 jsonl|csv');
     const since = readIsoParam(url.searchParams, 'since');
     const until = readIsoParam(url.searchParams, 'until');
+    if (since !== null && until !== null && since >= until) {
+      throw new HttpError(400, 'invalid_time', 'since 必须早于 until');
+    }
     const records = store.exportReports({ since, until });
     const rows = records.map((record) => flattenReportForCsv(record.report));
-    audit(req, 'admin_export', `format=${format};count=${rows.length};since=${since ?? ''};until=${until ?? ''}`);
+    adminAuth.audit(req, 'admin_export', `format=${format};count=${rows.length};since=${since ?? ''};until=${until ?? ''}`);
     if (format === 'csv') {
       return sendAttachment(req, res, {
         body: Buffer.from(rowsToCsv(rows, ADMIN_EXPORT_COLUMNS), 'utf8'),
@@ -354,7 +367,7 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
   }
 
   function adminStats(req, res) {
-    requireAdmin(req);
+    adminAuth.requireAdmin(req, res, 'viewer');
     const stats = store.adminStats();
     return sendJson(req, res, 200, {
       ...stats,
@@ -365,13 +378,14 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
   }
 
   function adminPurge(req, res, url) {
-    requireAdmin(req);
+    adminAuth.requireAdmin(req, res, 'admin');
     const raw = url.searchParams.get('before');
     const before = canonicalIso(raw ?? '');
     if (before === null) throw new HttpError(400, 'invalid_time', 'before 必须是合法 ISO 时间');
+    if (Date.parse(before) > now()) throw new HttpError(400, 'invalid_time', 'before 不得晚于当前时间');
     const deleted = store.purgeReportsBefore(before);
     const stats = store.adminStats();
-    audit(req, 'admin_purge', `before=${before};deleted=${deleted}`);
+    adminAuth.audit(req, 'admin_purge', `before=${before};deleted=${deleted}`);
     return sendJson(req, res, 200, {
       deleted: { reports: deleted },
       before,
@@ -403,11 +417,25 @@ export function createV2Routes({ config, store, limiters, logger = console, now 
       return notAllowed(req, res, ['GET', 'HEAD', 'POST']);
     }
 
-    if (pathname === '/api/clients/me') {
-      if (method !== 'DELETE') return notAllowed(req, res, ['DELETE']);
-      if (!gate(limiters.report, req, res)) return true;
-      await deleteClient(req, res);
+    if (pathname === '/api/clients/me/export') {
+      if (method !== 'GET') return notAllowed(req, res, ['GET', 'HEAD']);
+      if (!gate(limiters.read, req, res)) return true;
+      exportClientData(req, res, url);
       return true;
+    }
+
+    if (pathname === '/api/clients/me') {
+      if (method === 'GET') {
+        if (!gate(limiters.read, req, res)) return true;
+        clientSummary(req, res);
+        return true;
+      }
+      if (method === 'DELETE') {
+        if (!gate(limiters.report, req, res)) return true;
+        await deleteClient(req, res);
+        return true;
+      }
+      return notAllowed(req, res, ['GET', 'HEAD', 'DELETE']);
     }
 
     if (pathname === '/api/agent/chat') {

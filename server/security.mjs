@@ -11,7 +11,13 @@ export const SECURITY_HEADERS = Object.freeze({
   'Permissions-Policy': PERMISSIONS_POLICY
 });
 
-/** @param {import('node:http').ServerResponse} res */
-export function applySecurityHeaders(res) {
+/**
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} [reportUri] 非空时给 CSP 追加 report-uri（观察期用）
+ */
+export function applySecurityHeaders(res, reportUri = '') {
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(key, value);
+  if (typeof reportUri === 'string' && reportUri.trim().length > 0) {
+    res.setHeader('Content-Security-Policy', `${CSP_POLICY}; report-uri ${reportUri.trim()}`);
+  }
 }

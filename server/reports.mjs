@@ -58,17 +58,29 @@ export function resolveClientId(headerClientId, bodyClientId) {
   return bodyId;
 }
 
-/** consent 归一化：缺省 {store:false,research:false}；research 必须 store */
-export function readConsent(value) {
+/**
+ * consent 归一化：缺省 {store:false,research:false}；research 必须 store。
+ * v2.1：可选 version 字段（字符串），提供时必须等于服务端 CONSENT_VERSION；不落库。
+ * @param {unknown} value
+ * @param {{consentVersion?: string}} [options]
+ */
+export function readConsent(value, { consentVersion = '' } = {}) {
   if (value === undefined || value === null) return { store: false, research: false };
   if (!isPlainObject(value)) throw fail('invalid_consent', 'consent 必须是对象 {store,research}');
   for (const key of Object.keys(value)) {
-    if (key !== 'store' && key !== 'research') throw fail('invalid_consent', `consent 不允许字段 ${JSON.stringify(key)}`);
+    if (key !== 'store' && key !== 'research' && key !== 'version') {
+      throw fail('invalid_consent', `consent 不允许字段 ${JSON.stringify(key)}`);
+    }
   }
   const store = value.store;
   const research = value.research;
   if (store !== undefined && typeof store !== 'boolean') throw fail('invalid_consent', 'consent.store 必须是布尔值');
   if (research !== undefined && typeof research !== 'boolean') throw fail('invalid_consent', 'consent.research 必须是布尔值');
+  if (value.version !== undefined) {
+    if (typeof value.version !== 'string' || consentVersion.length === 0 || value.version !== consentVersion) {
+      throw fail('invalid_consent', 'consent.version 与服务端版本不一致');
+    }
+  }
   const normalized = { store: store === true, research: research === true };
   if (normalized.research && !normalized.store) throw fail('invalid_consent', 'consent.research=true 时必须 consent.store=true');
   return normalized;
@@ -168,22 +180,26 @@ export function validateJourneyPayload(payload) {
 /**
  * 校验 POST /api/reports 的完整 body。
  * @param {unknown} body
- * @param {{headerClientId: string|null, maxNestedDepth?: number}} options
+ * @param {{headerClientId: string|null, maxNestedDepth?: number, consentVersion?: string, now?: () => number}} options
  */
-export function validateReportRequest(body, { headerClientId = null, maxNestedDepth = 4 } = {}) {
+export function validateReportRequest(body, { headerClientId = null, maxNestedDepth = 4, consentVersion = '', now = Date.now } = {}) {
   if (!isPlainObject(body)) throw fail('invalid_body', '请求体必须是 JSON 对象');
   const kind = body.kind;
   if (typeof kind !== 'string' || !REPORT_KINDS.includes(kind)) {
     throw fail('invalid_kind', "kind 必须是 'screening' 或 'journey'");
   }
   const clientId = resolveClientId(headerClientId, body.clientId);
-  const consent = readConsent(body.consent);
+  const consent = readConsent(body.consent, { consentVersion });
   const note = readNote(body.note);
   const generatedAt = body.generatedAt === undefined || body.generatedAt === null
     ? null
     : canonicalIso(body.generatedAt);
   if (body.generatedAt !== undefined && body.generatedAt !== null && generatedAt === null) {
     throw fail('invalid_time', 'generatedAt 必须是合法 ISO 时间');
+  }
+  // 只加未来上界（设备时钟漂移 + 5 分钟容忍）；不加历史下界（旧测试夹具与设备时钟错误均依赖这一点）
+  if (generatedAt !== null && Date.parse(generatedAt) > now() + 5 * 60 * 1000) {
+    throw fail('invalid_time', 'generatedAt 不得晚于当前时间 5 分钟以上');
   }
   if (!isPlainObject(body.payload)) throw fail(kind === 'screening' ? 'invalid_assessment' : 'invalid_journey', 'payload 必须是对象');
   void maxNestedDepth;

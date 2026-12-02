@@ -14,7 +14,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: ink-museum:2.0.0
+    image: ink-museum:2.1.1
     container_name: mozhu
     restart: unless-stopped
     env_file:
@@ -34,8 +34,16 @@ services:
       - "127.0.0.1:${MOZHU_PORT:-8790}:8790"
     volumes:
       - ink-museum-data:/data
-      # 备选：若希望用宿主机脚本（scripts/backup.mjs）直接在线备份，改成绑定挂载（二选一）：
+      # 推荐（需宿主机在线备份时）：改成绑定挂载，并在宿主机 cron/systemd timer 调用
+      #   node scripts/backup.mjs --data-dir <宿主机目录> --out-dir <备份目录> --keep-days 30
+      # 镜像内不含 scripts/（Dockerfile.dockerignore 排除），因此不在 compose 里加 backup 服务。
       # - ../data:/data
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
     healthcheck:
       test:
         - CMD

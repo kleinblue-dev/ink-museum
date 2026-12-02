@@ -54,6 +54,9 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 CapabilityBoundingSet=
 AmbientCapabilities=
+# 可选资源上限（先在灰度环境观察 24h 再启用）：
+# MemoryMax=512M
+# TasksMax=64
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 

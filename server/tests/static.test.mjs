@@ -42,7 +42,14 @@ test('静态资源 MIME 正确、缓存 1 小时、nosniff', async (t) => {
     const response = await fetch(`${baseUrl}${pathname}`);
     assert.equal(response.status, 200, pathname);
     assert.equal(response.headers.get('content-type'), mime, pathname);
-    assert.match(response.headers.get('cache-control'), /max-age=3600/, pathname);
+    // v2.1 R-14：js/mjs/css 改为每次协商，其余资源保持 1 小时（PRD 明确要求的头变更）
+    const cacheControl = response.headers.get('cache-control');
+    if (/\.(js|mjs|css)$/.test(pathname)) {
+      assert.match(cacheControl, /max-age=0/, pathname);
+      assert.match(cacheControl, /must-revalidate/, pathname);
+    } else {
+      assert.match(cacheControl, /max-age=3600/, pathname);
+    }
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff', pathname);
     assert.equal(response.headers.get('content-security-policy'), CSP_POLICY, pathname);
   }

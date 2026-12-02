@@ -14,12 +14,13 @@ const chars = (s) => [...String(s ?? '')].length;
 const importLocal = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
 
 const REQUIRED_FILES = [
-  'index.html', 'js/main.js', 'css/base.css', 'content/content.js', 'content/safety.js',
+  'index.html', 'admin.html', 'js/main.js', 'css/base.css', 'css/admin.css', 'content/content.js', 'content/safety.js',
   'content/emotions.js', 'content/instruments.js', 'content/report.js', 'content/agent.js',
-  'content/onboarding.js', 'content/audio.js', 'data/masks.json',
+  'content/onboarding.js', 'content/audio.js', 'content/admin.js', 'data/masks.json',
   'js/assessment/emotion.js', 'js/assessment/scales.js', 'js/assessment/report.js',
   'js/agent/engine.js', 'js/agent-ui.js',
-  'server/index.mjs', 'scripts/lint-copy.mjs'
+  'js/diag.js', 'js/confirm.js', 'js/data-export.js',
+  'server/index.mjs', 'server/logger.mjs', 'scripts/lint-copy.mjs'
 ];
 
 let CONTENT, SAFETY, EMOTIONS, MOOD_CHECK, PHQ9, GAD7, ASSESSMENT, AUDIO, ONBOARDING, REPORT;
@@ -96,6 +97,19 @@ for (const emotion of EMOTIONS || []) {
   if (!sceneIds.has(emotion.sceneId)) err('情绪 ' + emotion.id + ' 指向不存在的展厅 ' + emotion.sceneId);
   if (!emotion.toneId || !emotion.summary) err('情绪 ' + emotion.id + ' 缺少 toneId/summary');
 }
+// v2.1：联系入口三个字段（反馈 URL 必填，邮箱/隐私页可空但格式要对）
+const feedbackUrl = CONTENT.about && CONTENT.about.feedbackUrl;
+if (typeof feedbackUrl !== 'string' || !/^https:\/\//.test(feedbackUrl)) err('about.feedbackUrl 必须是 https:// 开头的链接');
+const contactEmail = (CONTENT.about && CONTENT.about.contactEmail) || '';
+if (typeof contactEmail !== 'string' || (contactEmail.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))) err('about.contactEmail 必须是合法邮箱或空字符串');
+const privacyPolicyUrl = (CONTENT.about && CONTENT.about.privacyPolicyUrl) || '';
+if (typeof privacyPolicyUrl !== 'string' || (privacyPolicyUrl.length > 0 && !/^https:\/\//.test(privacyPolicyUrl))) err('about.privacyPolicyUrl 必须是 https:// 开头的链接或空字符串');
+if (CONTENT.about && CONTENT.about.version !== 'v2.1.1') err('about.version 必须是 v2.1.1');
+for (const key of ['cloudTitle', 'cloudCountsLine', 'confirmCloudTitle', 'confirmDelete', 'cloudDeleteFailed', 'diagCopy', 'exportLocal', 'exportRemote']) {
+  need(CONTENT.settings, key);
+}
+if (!CONTENT.errors || !CONTENT.errors.rateLimited || !CONTENT.errors.server || !CONTENT.errors.network) err('errors 文案不完整');
+
 if (!ONBOARDING.steps || ONBOARDING.steps.length !== 3) err('新手教程必须 3 步');
 if (!AUDIO.tracks || AUDIO.tracks.length < 2) err('环境声至少 2 条');
 

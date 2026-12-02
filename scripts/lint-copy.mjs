@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const targets = [
   'content/content.js', 'content/emotions.js', 'content/instruments.js', 'content/report.js',
-  'content/agent.js', 'content/onboarding.js', 'content/audio.js', 'content/safety.js',
+  'content/agent.js', 'content/onboarding.js', 'content/audio.js', 'content/safety.js', 'content/admin.js',
   'js/agent-ui.js',
   // js/agent/engine.js 是禁语/过滤实现本身，含词表；不按产品文案扫描
   'index.html'
@@ -34,7 +34,7 @@ const warns = [];
 
 function scan(rel) {
   const abs = path.join(ROOT, rel);
-  if (!fs.existsSync(abs)) { warns.push('缺失（跳过）：' + rel); return; }
+  if (!fs.existsSync(abs)) { errors.push('缺失文案源：' + rel); return; }
   const name = path.basename(rel);
   const text = fs.readFileSync(abs, 'utf8');
   const lines = text.split(/\r?\n/);

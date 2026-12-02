@@ -20,8 +20,20 @@ export function createRateLimiter({ max, windowMs, name = 'limiter' }) {
   }
 
   return {
+    name,
     get size() {
       return hits.size;
+    },
+    /**
+     * 不计数地探测当前桶状态（管理鉴权：成功不计、失败才 consume）。
+     * @param {string} key
+     * @param {number} [now]
+     */
+    peek(key, now = Date.now()) {
+      const timestamps = (hits.get(key) ?? []).filter((time) => now - time < windowMs);
+      if (timestamps.length < max) return { allowed: true, remaining: max - timestamps.length, retryAfterSec: 0 };
+      const retryAfterMs = timestamps[0] + windowMs - now;
+      return { allowed: false, remaining: 0, retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)) };
     },
     /**
      * 记一次请求；超限时返回 Retry-After 秒数。
@@ -56,6 +68,9 @@ export function createNoopLimiter(name = 'noop') {
     name,
     get size() {
       return 0;
+    },
+    peek() {
+      return { allowed: true, remaining: Number.MAX_SAFE_INTEGER, retryAfterSec: 0 };
     },
     consume() {
       return { allowed: true, remaining: Number.MAX_SAFE_INTEGER, retryAfterSec: 0 };

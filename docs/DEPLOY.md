@@ -341,15 +341,19 @@ powershell -ExecutionPolicy Bypass -File scripts/public-demo.ps1 -NoTunnel -Self
 | `docs/SECURITY.md` | 安全说明与应急 |
 ## CI 工作流（GitHub Actions）
 
-由于本机 `gh` 的 OAuth token 缺少 `workflow` scope，GitHub 拒绝通过当前凭据推送 `.github/workflows/` 下的文件。为避免阻塞发布，工作流源文件放在 **`deploy/github-actions-ci.yml`**。
+v2.1 起 CI 工作流已归位到 **`.github/workflows/ci.yml`**（旧的 `deploy/github-actions-ci.yml` 已删除）。若推送被 GitHub 的 `workflow` scope 拒绝，先执行 `gh auth refresh -h github.com -s workflow` 再推送，或在网页端新建同名文件粘贴内容。
 
-启用方式（任选其一）：
-1) 浏览器里在仓库新建 `.github/workflows/ci.yml`，把 `deploy/github-actions-ci.yml` 内容粘贴进去（网页端提交不受本机 token scope 限制）；
-2) 本机执行 `gh auth refresh -h github.com -s workflow` 后：
-   ```powershell
-   New-Item -ItemType Directory -Force .github/workflows | Out-Null
-   Copy-Item deploy/github-actions-ci.yml .github/workflows/ci.yml
-   git add .github/workflows/ci.yml; git commit -m "ci: add GitHub Actions"; git push
-   ```
+工作流内容：Node 22/24 矩阵 → `npm test` → validate-content → check-encoding → lint-copy → check-size → build-standalone；独立 job 做 Docker build + health 冒烟与 systemd 单元语法检查（只做质量门，不部署）。
 
-工作流内容：Node 24 → `npm test` → validate-content → check-encoding → lint-copy → build-standalone（只做质量门，不部署）。
+## v2.1 新增部署要点
+
+1. **生产 pepper 必填**：`NODE_ENV=production` 且 `CLIENT_HASH_PEPPER` 为空/内置开发盐时，服务在打开数据库之前以退出码 1 拒绝启动；compose 头部注释与 `.env.example` 已同步。
+2. **令牌**：`ADMIN_TOKEN`（写，≥32 字符）与 `ADMIN_VIEWER_TOKEN`（只读，≥32 字符且不得相同）。只配 viewer 时，导出/清理等写端点返回 404；`/api/admin/stats` 已放宽到 viewer。
+3. **备份与演练**：`node scripts/backup.mjs --data-dir <dir> --out-dir <dir> --keep-days 30`；`node scripts/backup-drill.mjs --out-dir <dir>`。systemd timer 每日 02:30 执行备份。镜像内不含 `scripts/`，需要在线备份时把 compose 的命名卷改为**文档化绑定挂载**，在宿主机跑脚本。
+4. **日志**：journald drop-in `deploy/journald-mozhu.conf`；文件日志轮转 `deploy/logrotate/mozhu.conf`。
+5. **容器加固**：`init: true`、`read_only: true`、`tmpfs: /tmp`、`cap_drop: ALL`；镜像 pin `node:24.14-slim`，CI 会验证 tag 与 health。
+6. **缓存与反代**：nginx 的静态 location 与 `/api/` location 均已删除 `add_header Cache-Control`，由后端统一下发 CSP/Cache-Control，HSTS 与 X-Frame-Options 因此覆盖这两个 location；js/mjs/css 为 `max-age=0, must-revalidate`，其余资源 1 小时，HTML 不缓存。
+7. **灰度顺序**：后端先于 Pages（或同步）发布。v2.1 前端以 `/api/health.features.consentVersion` 门控 `consent.version`，避免打 v2.0 后端时被 400 拒绝。
+8. **`DATA_DIR` 必须在 `PUBLIC_DIR` 外**：production 下若 `DATA_DIR` 位于静态根内（默认的 `./server/data` 就属于这种情况），启动会以 `data_dir_inside_public` 直接失败，避免 `museum.db` / `images/` 被静态服务下载。生产请用 `/var/lib/mozhu`（systemd）或 `/data`（容器）。
+9. **管理失败桶是 IP 级**：`ADMIN_AUTH_LIMIT_MAX=10 / 15min` 按 IP 计数，同 IP 的其他管理员（含 viewer）会一起被 429。值班手册需写明：换网络/等待窗口，不要反复重试；成功鉴权不计入。
+10. **日志二选一**：`mozhu.service` 使用 `StandardOutput=journal` 时，`deploy/logrotate/mozhu.conf` 对应用日志没有实际作用，只在自管文件日志（重定向到 `/var/log/mozhu/*.log`）时启用；journald 限额用 `deploy/journald-mozhu.conf`。

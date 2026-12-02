@@ -57,6 +57,12 @@ const entryAbs = path.join(ROOT, ENTRY);
 if (!exists(ENTRY)) { console.error(ENTRY + ' 不存在'); process.exit(1); }
 collect(entryAbs);
 
+// 管理后台只服务 server 模式：不得进入 standalone 拼接图（避免把管理入口带到 Pages）
+const bannedAdminModules = moduleOrder.filter((entry) => /[\\/]js[\\/]admin[\\/]|[\\/]content[\\/]admin\.js$/.test(entry.abs));
+if (bannedAdminModules.length > 0) {
+  err('standalone 不得包含管理后台模块：' + bannedAdminModules.map((entry) => path.relative(ROOT, entry.abs)).join(', '));
+}
+
 // ---------- 资源内联 ----------
 const MIME = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.m4a': 'audio/mp4' };
 const assetCache = new Map();

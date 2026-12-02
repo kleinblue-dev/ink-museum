@@ -4,8 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { spawn } from 'node:child_process';
 import CONTENT from '../../content/content.js';
 import { createApp } from '../app.mjs';
+import { createLogger, recordFromArgs } from '../logger.mjs';
+import { PROJECT_ROOT } from '../config.mjs';
 import { PNG_MAGIC } from '../media.mjs';
 
 export { CONTENT };
@@ -14,12 +17,14 @@ export const RELAXED_LIMITS = Object.freeze({
   save: { max: 200, windowMs: 60 * 1000 },
   read: { max: 2000, windowMs: 60 * 1000 },
   report: { max: 500, windowMs: 60 * 1000 },
-  agent: { max: 500, windowMs: 60 * 1000 }
+  agent: { max: 500, windowMs: 60 * 1000 },
+  adminAuth: { max: 1000, windowMs: 60 * 1000 }
 });
 
 export const CLIENT_A = 'im_clientaaaa01';
 export const CLIENT_B = 'im_clientbbbb01';
 export const TEST_ADMIN_TOKEN = 'test-admin-token-please-change';
+export const TEST_VIEWER_TOKEN = 'test-viewer-token-please-change';
 
 /** 测试用静默 logger（保留 error 便于排查真实故障） */
 export const testLogger = Object.freeze({
@@ -29,16 +34,90 @@ export const testLogger = Object.freeze({
   error: (...args) => console.error(...args)
 });
 
-/** 会记录 info 日志的 logger（用于断言日志脱敏） */
+/** 会记录 info 日志的 logger（用于断言日志脱敏），text 格式逐字兼容旧断言 */
 export function createCapturingLogger() {
   const lines = [];
-  return {
-    lines,
+  const sink = {
     log: (...args) => lines.push(args.join(' ')),
     info: (...args) => lines.push(args.join(' ')),
-    warn: () => {},
-    error: () => {}
+    warn: (...args) => lines.push(args.join(' ')),
+    error: (...args) => lines.push(args.join(' '))
   };
+  const inner = createLogger({ format: 'text', out: sink });
+  return {
+    lines,
+    log: (...args) => inner.info(...args),
+    info: (...args) => inner.info(...args),
+    warn: (...args) => inner.warn(...args),
+    error: (...args) => inner.error(...args)
+  };
+}
+
+/** JSON 日志捕获：按 level 收集原始行，records()/byEvent() 解析为对象 */
+export function createJsonCapturingLogger() {
+  const byLevel = { debug: [], info: [], warn: [], error: [] };
+  const lines = [];
+  const push = (level, args) => {
+    const text = args.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(' ');
+    lines.push(text);
+    byLevel[level].push(text);
+  };
+  const parse = (line) => {
+    try {
+      return JSON.parse(line);
+    } catch {
+      return { event: 'app.log', msg: line, level: 'info', rid: null };
+    }
+  };
+  return {
+    lines,
+    byLevel,
+    records: () => lines.map(parse),
+    byEvent: (name) => lines.map(parse).filter((record) => record.event === name),
+    log: (...args) => push('info', args),
+    info: (...args) => push('info', args),
+    warn: (...args) => push('warn', args),
+    error: (...args) => push('error', args),
+    debug: (...args) => push('debug', args)
+  };
+}
+
+/** spawn 真实 CLI（生产配置 fail-fast 测试用）；返回输出与退出码 */
+export async function startProductionCli({ env = {}, dataDir, timeoutMs = 20000 } = {}) {
+  const child = spawn(process.execPath, ['server/index.mjs'], {
+    cwd: PROJECT_ROOT,
+    env: {
+      ...process.env,
+      PORT: '0',
+      HOST: '127.0.0.1',
+      TRUST_PROXY: '0',
+      DATA_DIR: dataDir,
+      ...env
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const state = { stdout: '', stderr: '', exitCode: null };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    state.stdout += chunk;
+  });
+  child.stderr.on('data', (chunk) => {
+    state.stderr += chunk;
+  });
+  const startedAt = Date.now();
+  while (child.exitCode === null && !state.stdout.includes('listening on') && Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  if (child.exitCode === null) {
+    child.kill('SIGKILL');
+    await new Promise((resolve) => {
+      child.once('exit', resolve);
+      setTimeout(resolve, 3000);
+    });
+  }
+  state.exitCode = child.exitCode ?? 1;
+  return state;
 }
 
 export async function makeTempDir(prefix = 'ink-museum-test-') {

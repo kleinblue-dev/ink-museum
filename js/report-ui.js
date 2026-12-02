@@ -6,6 +6,7 @@ import { CONTENT } from '../content/content.js';
 import { REPORT, SCREENING_UI } from '../content/report.js';
 import { SAFETY } from '../content/safety.js';
 import { AGENT } from '../content/agent.js';
+import { mapHttpError } from './api.js';
 import { reportToText } from './assessment/report.js';
 import { saveReport as saveLocalReport } from './state.js';
 import { button, closeOverlay, el, openOverlay, toast } from './ui.js';
@@ -589,7 +590,7 @@ function repBuildSaveBlock(ctx, report, enabled) {
     saveButton.textContent = REP_TEXT.saved;
     status.textContent = REP_TEXT.cloudIdLabel + '：' + doneId;
   }
-  const finish = (ok, id) => {
+  const finish = (ok, id, error) => {
     busy = false;
     if (ok && id) {
       doneId = id;
@@ -608,7 +609,13 @@ function repBuildSaveBlock(ctx, report, enabled) {
     saveButton.disabled = false;
     saveButton.textContent = REP_TEXT.saveCloud;
     status.textContent = '';
-    repNotify(ctx, SCREENING_UI.saveFailed);
+    const mapped = error ? mapHttpError(
+      error.status,
+      error,
+      error.rid,
+      error.retryAfterSec
+    ) : null;
+    repNotify(ctx, mapped || SCREENING_UI.saveFailed);
   };
   saveButton.addEventListener('click', () => {
     if (busy) return;
@@ -646,9 +653,9 @@ function repBuildSaveBlock(ctx, report, enabled) {
     task.then(
       (result) => {
         const id = result && result.id ? result.id : null;
-        finish(Boolean(id), id);
+        finish(Boolean(id), id, result && result.error ? result.error : null);
       },
-      () => finish(false, null)
+      (error) => finish(false, null, error && error.error ? error.error : null)
     );
   });
   block.appendChild(saveButton);

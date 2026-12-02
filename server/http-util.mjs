@@ -45,17 +45,48 @@ export function sendJson(req, res, status, payload, options = {}) {
 
 /** 统一错误体：{ error: { code, message } }，绝不包含堆栈 */
 export function sendError(req, res, status, code, message, headers = {}) {
+  if (res && !res.writableEnded) res.__errorCode = code;
   sendJson(req, res, status, { error: { code, message } }, { headers });
+}
+
+/** 统一分页游标：把 offset 编为 o:<offset> 的 base64url */
+export function encodeCursor(offset) {
+  return Buffer.from(`o:${offset}`, 'utf8').toString('base64url');
+}
+
+/** 解析游标；空值视为 0，非法值抛 400 invalid_cursor */
+export function decodeCursor(raw) {
+  if (raw === null || raw === undefined || raw === '') return 0;
+  let text = '';
+  try {
+    text = Buffer.from(String(raw), 'base64url').toString('utf8');
+  } catch {
+    text = '';
+  }
+  const match = /^o:(\d{1,9})$/.exec(text);
+  if (!match) throw new HttpError(400, 'invalid_cursor', 'cursor 无效（应使用上一次返回的 nextCursor）');
+  return Number(match[1]);
+}
+
+/** limit 解析：缺省 fallback，正整数，超过 max 截断 */
+export function parseLimitParam(raw, fallback, max) {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  if (!/^\d+$/.test(String(raw))) throw new HttpError(400, 'invalid_limit', 'limit 必须是正整数');
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1) throw new HttpError(400, 'invalid_limit', 'limit 必须是正整数');
+  return Math.min(limit, max);
 }
 
 /** 把任意异常映射为安全响应；未预期异常返回 500 且不泄漏细节 */
 export function sendUnknownError(req, res, error, logger = console) {
+  const detail = error && typeof error === 'object' ? error.stack ?? String(error) : String(error);
+  if (res && !res.writableEnded) res.__errorStack = detail;
   if (res.headersSent || res.writableEnded) {
+    // 仅在无法再统一 sendError（头已发/连接结束）时直接记录，避免漏日志
+    logger?.error?.({ event: 'http.error', status: 500, code: 'internal_error', stack: detail, rid: req?.requestId ?? null });
     res.destroy?.();
     return;
   }
-  const detail = error && typeof error === 'object' ? error.stack ?? String(error) : String(error);
-  logger?.error?.(`[ink-museum] 未处理错误：${detail}`);
   sendError(req, res, 500, 'internal_error', '服务器内部错误');
 }
 

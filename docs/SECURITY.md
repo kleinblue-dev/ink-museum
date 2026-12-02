@@ -188,3 +188,38 @@ curl -fsS http://127.0.0.1:8790/api/health
 ## 11. 漏洞上报
 
 发现安全问题请勿公开披露，联系：【待填：安全联系人/邮箱】。请在报告中包含：影响版本、复现步骤、影响面、建议修复。响应时限：收到后 3 个工作日内确认、15 个工作日内给出处理计划（视严重程度调整）。
+
+---
+
+## 12. v2.1.0 安全变更
+
+### 12.1 结构化日志
+
+`LOG_FORMAT=json|text`，生产默认 json。公共字段：`ts, level, event, msg, rid`；其他字段按字母序。text 模式首段与 v2.0 逐字兼容（`GET /api/admin/stats 200 3ms rid=...`）。
+
+| event | level | 专属字段 |
+|---|---|---|
+| `http.access` | info（health/metrics 为 debug） | `method, path`（无 query）, `status, ms, bucket?` |
+| `http.error` | 4xx warn / 5xx error | `status, code, stack?`（仅 5xx） |
+| `ratelimit.blocked` | warn | `bucket, retryAfterSec` |
+| `admin.auth_failed` | warn | `ipHashPrefix`（8 hex） |
+| `admin.action` | info | `action, target` |
+| `safety.event` | info | `source, reasons[], reportId` |
+| `config.warn` / `config.error` | warn / error | `code, env, message` |
+| `server.start` / `server.stop` | info | `url, mode, version, nodeEnv` / `signal, ms` |
+
+**绝不写入**：body、clientId 原文、note、对话、令牌、IP 原文、query string。CLI 横幅（含 `listening on`）在日志释放之前一次性写出，保持纯文本首行。
+
+### 12.2 鉴权与配置
+
+- 双令牌：`ADMIN_TOKEN`（写）与 `ADMIN_VIEWER_TOKEN`（只读，≥32 字符且不得相同）；失败 10 次 / 15 分钟 / IP 后 429 + `Retry-After`，成功不计数。
+- 生产 fail-fast：dev pepper、`RATE_LIMIT=off`、令牌过短或两令牌相同 → 启动失败且不创建 DB 文件；警告项以 `config.warn` 输出。
+- 管理只读接口不写审计，避免运营者日常查询污染 `admin_audit`；`admin_auth_failed` 是唯一新增审计动作。
+- 容器与 systemd 加固：`read_only` 根文件系统、`cap_drop: ALL`、非 root、`ProtectSystem=strict`、`NoNewPrivileges`、日志轮转与 journald 限额。
+- 前端全局错误兜底只写环形诊断缓冲（`ink-museum.diag.v1`，最近 20 条，字段白名单）并 toast，**不** `preventDefault`、**不** `console.error`，保留浏览器控制台的回归探错能力。诊断信息不属于用户内容，清空本机记录后仍可复制给客服。
+
+### 12.3 静态资源暴露面
+
+- 静态托管采用**白名单**：仅放行 `/index.html`、`/admin.html`、`/manifest.webmanifest`、`/robots.txt`、`/.nojekyll`、`/README.md`，以及 `/css/`、`/js/`、`/content/`、`/assets/`、`/data/` 五类前缀；目录首页 `.../index.html` 可公开，但首段命中 `server|docs|tests|scripts|deploy|node_modules|_qa-artifacts|backups|.git|.github` 时一律拒绝。
+- 白名单之外一律 404（不泄漏存在性）；`server/data/museum.db`、`museum.db-wal`、`server/config.mjs`、`docs/*`、`tests/*`、`scripts/*`、`deploy/*`、`package.json`、`.env`、`.git/*`、`_qa-artifacts/*` 均不可匿名下载。纯静态预览脚本 `scripts/serve-static.mjs` 复用同一判定。
+- `DATA_DIR` 必须位于 `PUBLIC_DIR` 之外。production 下若 `DATA_DIR` 落在 `PUBLIC_DIR` 内，启动直接失败（`data_dir_inside_public`），避免数据库与图片被静态服务暴露；非 production 仅告警。默认 `DATA_DIR=./server/data` 在项目根内，**只适用于本地开发**。

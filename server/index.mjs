@@ -9,8 +9,36 @@
 import { startServer } from './app.mjs';
 import { SERVER_VERSION, DEFAULTS } from './config.mjs';
 
+/**
+ * 横幅之前产生的所有日志先进缓冲，横幅写出后一次性回放，保证「listening on」始终是首行纯文本。
+ * @param {Console} target
+ */
+function createDeferredSink(target = console) {
+  const queue = [];
+  let released = false;
+  const push = (level, args) => {
+    // 结构化信息行（含 config.warn）统一走 stdout；只有 error 走 stderr。
+    const targetLevel = level === 'warn' ? 'info' : level;
+    if (released) target[targetLevel](...args);
+    else queue.push([targetLevel, args]);
+  };
+  const sink = {
+    log: (...args) => push('log', args),
+    info: (...args) => push('info', args),
+    warn: (...args) => push('warn', args),
+    error: (...args) => push('error', args)
+  };
+  sink.release = () => {
+    released = true;
+    for (const [level, args] of queue) target[level](...args);
+    queue.length = 0;
+  };
+  return sink;
+}
+
 async function main() {
-  const app = await startServer({ env: process.env, argv: process.argv.slice(2) });
+  const sink = createDeferredSink(console);
+  const app = await startServer({ env: process.env, argv: process.argv.slice(2), logger: sink });
   const { config } = app;
   const url = app.url;
   const mode = config.noStatic ? 'api' : 'static+api';
@@ -27,6 +55,7 @@ async function main() {
   lines.push(`  数据库   ${app.store.dbPath}（WAL）`);
   lines.push(`  墨侍     mode=${config.agentMode}${config.llmConfigured ? `（LLM：${config.llmModel} @ ${config.llmBaseUrl}）` : '（脚本模式，未启用 LLM）'}`);
   lines.push(`  管理端   ${config.adminToken ? '已启用（ADMIN_TOKEN）' : '未启用（ADMIN_TOKEN 为空 → 管理端 404）'}`);
+  lines.push(`  配置     ${config.nodeEnv} · 警告 ${app.configWarnings.length} 条${app.configWarnings.length ? '（见下方日志）' : ''}`);
   lines.push(`  限流     ${config.rateLimitEnabled
     ? `画卷 ${config.saveLimit.max} 次/${Math.round(config.saveLimit.windowMs / 1000)}s、报告 ${config.reportLimit.max} 次/${Math.round(config.reportLimit.windowMs / 1000)}s、墨侍 ${config.agentLimit.max} 次/${Math.round(config.agentLimit.windowMs / 1000)}s、读 ${config.readLimit.max} 次/${Math.round(config.readLimit.windowMs / 1000)}s（按 IP）`
     : '已关闭（RATE_LIMIT=off，仅限本地/测试）'}`);
@@ -37,6 +66,9 @@ async function main() {
   }
   lines.push('  按 Ctrl+C 停止');
   process.stdout.write(`${lines.join('\n')}\n`);
+  sink.release();
+  const startedAt = Date.now();
+  app.log.info({ event: 'server.start', url, mode, version: SERVER_VERSION, nodeEnv: config.nodeEnv });
 
   let shuttingDown = false;
   async function shutdown(signal) {
@@ -51,6 +83,7 @@ async function main() {
     try {
       await app.close();
       clearTimeout(force);
+      app.log.info({ event: 'server.stop', signal, ms: Date.now() - startedAt });
       console.log('[ink-museum] 已退出（WAL 已 checkpoint）');
       process.exit(0);
     } catch (error) {

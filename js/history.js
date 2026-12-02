@@ -7,6 +7,7 @@ import { REPORT, SCREENING_UI } from '../content/report.js';
 import { AGENT } from '../content/agent.js';
 import { PHQ9, GAD7 } from '../content/instruments.js';
 import { loadReports, deleteReport, resolveStorage } from './state.js';
+import { openConfirmDialog } from './confirm.js';
 import { openReport } from './report-ui.js';
 import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } from './ui.js';
 
@@ -364,39 +365,25 @@ function histBuildCloudSection(ctx, onCleared) {
   section.appendChild(list);
   const status = el('p', { class: 'history-cloud-status', text: '', style: HIST_STYLES.note });
   section.appendChild(status);
-  const canDelete = typeof ctx.deleteServerData === 'function';
-  if (canDelete) {
-    const deleteButton = button(SCREENING_UI.historyCloudDelete, { class: 'btn btn--text history-cloud-delete' });
-    let armed = false;
-    let timer = 0;
+  if (typeof ctx.deleteServerData === 'function') {
+    const deleteButton = button(CONTENT.settings.cloudDelete || '', { class: 'btn btn--text history-cloud-delete' });
     deleteButton.addEventListener('click', () => {
-      if (!armed) {
-        armed = true;
-        deleteButton.textContent = SCREENING_UI.confirmDelete;
-        clearTimeout(timer);
-        timer = window.setTimeout(() => {
-          armed = false;
-          deleteButton.textContent = SCREENING_UI.historyCloudDelete;
-        }, 3200);
-        return;
-      }
-      clearTimeout(timer);
-      armed = false;
-      deleteButton.textContent = SCREENING_UI.historyCloudDelete;
-      const task = ctx.deleteServerData();
-      if (task && typeof task.then === 'function') {
-        task.then(
-          () => {
-            clearNode(list);
-            status.textContent = SCREENING_UI.historyCloudDeleted;
-            histNotify(ctx, SCREENING_UI.historyCloudDeleted);
-            if (typeof onCleared === 'function') onCleared();
-          },
-          () => {
-            status.textContent = SCREENING_UI.historyCloudMissing;
-          }
-        );
-      }
+      openConfirmDialog({
+        title: CONTENT.settings.confirmCloudTitle,
+        lead: CONTENT.settings.confirmCloudLead,
+        counts: null,
+        body: CONTENT.settings.confirmCloudBody,
+        confirmLabel: CONTENT.settings.confirmDelete,
+        failedTemplate: CONTENT.settings.cloudDeleteFailed,
+        theme: histTheme,
+        onConfirm: () => ctx.deleteServerData(),
+        onDone: () => {
+          clearNode(list);
+          status.textContent = SCREENING_UI.historyCloudDeleted;
+          histNotify(ctx, SCREENING_UI.historyCloudDeleted);
+          if (typeof onCleared === 'function') onCleared();
+        }
+      });
     });
     section.appendChild(deleteButton);
   }

@@ -1,15 +1,15 @@
-// 墨馆后端 · 配置解析（零依赖，v2.0）
-// 环境变量：PORT / HOST / DATA_DIR / PUBLIC_DIR / TRUST_PROXY
+// 墨馆后端 · 配置解析（零依赖，v2.1）
+// 环境变量：PORT / HOST / DATA_DIR / PUBLIC_DIR / TRUST_PROXY / NODE_ENV
 //          SAVE_LIMIT_MAX / SAVE_LIMIT_WINDOW_MS / READ_LIMIT_MAX / READ_LIMIT_WINDOW_MS / RATE_LIMIT
-//          ADMIN_TOKEN / CLIENT_HASH_PEPPER / AGENT_MODE / LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_TIMEOUT_MS
-//          CONSENT_VERSION / RETENTION_DAYS
+//          ADMIN_TOKEN / ADMIN_VIEWER_TOKEN / ADMIN_AUTH_LIMIT_* / CLIENT_HASH_PEPPER
+//          LOG_FORMAT / LOG_LEVEL / CSP_REPORT_URI / AGENT_MODE / LLM_* / CONSENT_VERSION / RETENTION_DAYS
 // 命令行：--no-static（只跑 API）
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-export const SERVER_VERSION = '2.0.0';
+export const SERVER_VERSION = '2.1.1';
 /** 项目根（server/ 的上一级） */
 export const PROJECT_ROOT = path.resolve(SERVER_DIR, '..');
 /** 默认数据目录 server/data（已在 .gitignore 中） */
@@ -21,6 +21,8 @@ export const MB = 1024 * 1024;
 export const DEV_CLIENT_HASH_PEPPER = 'ink-museum-dev-pepper-change-me';
 
 const AGENT_MODES = new Set(['scripted', 'auto']);
+const LOG_FORMATS = new Set(['json', 'text']);
+const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 
 export const DEFAULTS = Object.freeze({
   port: 8790,
@@ -31,6 +33,11 @@ export const DEFAULTS = Object.freeze({
   noStatic: false,
   rateLimitEnabled: true,
   adminToken: '',
+  adminViewerToken: '',
+  nodeEnv: 'development',
+  logFormat: '',
+  logLevel: 'info',
+  cspReportUri: '',
   clientHashPepper: DEV_CLIENT_HASH_PEPPER,
   clientHashPepperIsDev: true,
   agentMode: 'scripted',
@@ -53,9 +60,10 @@ export const DEFAULTS = Object.freeze({
   maxMessageLength: 500, // 单条消息字符上限
   maxNoteLength: 80, // 筛查/旅程备注字符上限（与 ASSESSMENT.maxNoteLength 一致）
   saveLimit: Object.freeze({ max: 6, windowMs: 10 * 60 * 1000 }), // 画卷保存：6 次 / 10 分钟 / IP（v1 兼容）
-  reportLimit: Object.freeze({ max: 30, windowMs: 10 * 60 * 1000 }), // 报告保存：30 次 / 10 分钟 / IP（SPEC §4.4）
+  reportLimit: Object.freeze({ max: 30, windowMs: 10 * 60 * 1000 }), // 报告保存：30 次 / 10 分钟 / IP
   agentLimit: Object.freeze({ max: 20, windowMs: 10 * 60 * 1000 }), // agent：20 次 / 10 分钟 / IP
   readLimit: Object.freeze({ max: 120, windowMs: 60 * 1000 }), // 读：120 次 / 分钟 / IP
+  adminAuthLimit: Object.freeze({ max: 10, windowMs: 15 * 60 * 1000 }), // 管理鉴权失败：10 次 / 15 分钟 / IP
   shutdownTimeoutMs: 5000
 });
 
@@ -64,13 +72,14 @@ const CONFIG_OVERRIDE_KEYS = new Set([
   'maxBodyBytes', 'maxReportBodyBytes', 'maxImageBytes', 'maxInkValue', 'maxNestedDepth',
   'defaultListLimit', 'maxListLimit', 'defaultReportsLimit', 'maxReportsLimit',
   'maxMessageCount', 'maxMessageLength', 'maxNoteLength',
-  'saveLimit', 'reportLimit', 'agentLimit', 'readLimit', 'shutdownTimeoutMs',
-  'adminToken', 'clientHashPepper', 'agentMode',
+  'saveLimit', 'reportLimit', 'agentLimit', 'readLimit', 'adminAuthLimit', 'shutdownTimeoutMs',
+  'adminToken', 'adminViewerToken', 'clientHashPepper', 'agentMode',
+  'logFormat', 'logLevel', 'nodeEnv', 'cspReportUri',
   'llmBaseUrl', 'llmApiKey', 'llmModel', 'llmTimeoutMs',
   'consentVersion', 'retentionDays'
 ]);
 
-const LIMIT_KEYS = new Set(['saveLimit', 'reportLimit', 'agentLimit', 'readLimit']);
+const LIMIT_KEYS = new Set(['saveLimit', 'reportLimit', 'agentLimit', 'readLimit', 'adminAuthLimit']);
 
 function readBool(value) {
   if (value === undefined || value === null || value === '') return undefined;
@@ -119,6 +128,19 @@ function readAgentMode(value) {
   return mode;
 }
 
+function readLogFormat(value) {
+  const text = readString(value, '');
+  if (text.length === 0) return '';
+  if (!LOG_FORMATS.has(text)) throw new Error('LOG_FORMAT 只能是 json|text');
+  return text;
+}
+
+function readLogLevel(value) {
+  const text = readString(value, DEFAULTS.logLevel);
+  if (!LOG_LEVELS.has(text)) throw new Error('LOG_LEVEL 只能是 debug|info|warn|error');
+  return text;
+}
+
 /** 相对路径按 process.cwd() 解析；绝对路径保持不变 */
 function readPath(value, fallback) {
   if (value === undefined || value === null || value === '') return fallback;
@@ -130,6 +152,7 @@ function readPath(value, fallback) {
  * @param {{env?: Record<string,string|undefined>, argv?: string[], overrides?: Record<string, unknown>}} [input]
  */
 export function resolveConfig({ env = process.env, argv = [], overrides = {} } = {}) {
+  const nodeEnv = readString(env.NODE_ENV, DEFAULTS.nodeEnv);
   const config = {
     port: readPort(env.PORT, DEFAULTS.port),
     host: (env.HOST && String(env.HOST).trim()) || DEFAULTS.host,
@@ -139,6 +162,12 @@ export function resolveConfig({ env = process.env, argv = [], overrides = {} } =
     noStatic: Array.isArray(argv) && argv.includes('--no-static'),
     rateLimitEnabled: readRateLimitEnabled(env.RATE_LIMIT) ?? DEFAULTS.rateLimitEnabled,
     adminToken: readString(env.ADMIN_TOKEN, DEFAULTS.adminToken),
+    adminViewerToken: readString(env.ADMIN_VIEWER_TOKEN, DEFAULTS.adminViewerToken),
+    nodeEnv,
+    isProduction: nodeEnv === 'production',
+    logFormat: readLogFormat(env.LOG_FORMAT) || (nodeEnv === 'production' ? 'json' : 'text'),
+    logLevel: readLogLevel(env.LOG_LEVEL),
+    cspReportUri: readString(env.CSP_REPORT_URI, DEFAULTS.cspReportUri),
     agentMode: readAgentMode(env.AGENT_MODE),
     llmBaseUrl: readString(env.LLM_BASE_URL, DEFAULTS.llmBaseUrl),
     llmApiKey: readString(env.LLM_API_KEY, DEFAULTS.llmApiKey),
@@ -174,6 +203,10 @@ export function resolveConfig({ env = process.env, argv = [], overrides = {} } =
       max: readPositiveInt(env.READ_LIMIT_MAX, DEFAULTS.readLimit.max, 'READ_LIMIT_MAX'),
       windowMs: readPositiveInt(env.READ_LIMIT_WINDOW_MS, DEFAULTS.readLimit.windowMs, 'READ_LIMIT_WINDOW_MS')
     },
+    adminAuthLimit: {
+      max: readPositiveInt(env.ADMIN_AUTH_LIMIT_MAX, DEFAULTS.adminAuthLimit.max, 'ADMIN_AUTH_LIMIT_MAX'),
+      windowMs: readPositiveInt(env.ADMIN_AUTH_LIMIT_WINDOW_MS, DEFAULTS.adminAuthLimit.windowMs, 'ADMIN_AUTH_LIMIT_WINDOW_MS')
+    },
     shutdownTimeoutMs: DEFAULTS.shutdownTimeoutMs,
     clientHashPepper: readString(env.CLIENT_HASH_PEPPER, DEFAULTS.clientHashPepper),
     clientHashPepperIsDev: false
@@ -187,6 +220,7 @@ export function resolveConfig({ env = process.env, argv = [], overrides = {} } =
       if (value.read && typeof value.read === 'object') config.readLimit = { ...config.readLimit, ...value.read };
       if (value.report && typeof value.report === 'object') config.reportLimit = { ...config.reportLimit, ...value.report };
       if (value.agent && typeof value.agent === 'object') config.agentLimit = { ...config.agentLimit, ...value.agent };
+      if (value.adminAuth && typeof value.adminAuth === 'object') config.adminAuthLimit = { ...config.adminAuthLimit, ...value.adminAuth };
       continue;
     }
     if (!CONFIG_OVERRIDE_KEYS.has(key)) continue;
@@ -219,7 +253,14 @@ export function resolveConfig({ env = process.env, argv = [], overrides = {} } =
   config.noStatic = Boolean(config.noStatic);
   config.rateLimitEnabled = Boolean(config.rateLimitEnabled);
   config.agentMode = readAgentMode(config.agentMode);
+  config.logFormat = readLogFormat(config.logFormat) || (config.nodeEnv === 'production' ? 'json' : 'text');
+  config.logLevel = readLogLevel(config.logLevel);
+  config.nodeEnv = readString(config.nodeEnv, DEFAULTS.nodeEnv);
+  config.isProduction = config.nodeEnv === 'production';
+  config.cspReportUri = String(config.cspReportUri ?? '');
   config.adminToken = String(config.adminToken ?? '').trim();
+  config.adminViewerToken = String(config.adminViewerToken ?? '').trim();
+  config.adminEnabled = config.adminToken.length > 0 || config.adminViewerToken.length > 0;
   config.clientHashPepper = String(config.clientHashPepper || DEV_CLIENT_HASH_PEPPER);
   config.clientHashPepperIsDev = config.clientHashPepper === DEV_CLIENT_HASH_PEPPER;
   config.llmTimeoutMs = readPositiveInt(config.llmTimeoutMs, DEFAULTS.llmTimeoutMs, 'llmTimeoutMs');
@@ -228,4 +269,43 @@ export function resolveConfig({ env = process.env, argv = [], overrides = {} } =
   /** LLM 是否真的可用（auto + baseUrl + model 齐全才启用） */
   config.llmConfigured = config.agentMode === 'auto' && config.llmBaseUrl.length > 0 && config.llmModel.length > 0;
   return config;
+}
+
+/** 生产配置自检失败：启动必须退出，且不得创建 DB 文件 */
+export class ConfigError extends Error {
+  constructor(results) {
+    super(results.errors.map((item) => item.message).join('；'));
+    this.name = 'ConfigError';
+    this.code = 'invalid_config';
+    this.exitCode = 1;
+    this.results = results;
+  }
+}
+
+/**
+ * 配置自检：production 下若干项为 error，其余为警告。
+ * @param {ReturnType<typeof resolveConfig>} config
+ */
+export function assertProductionConfig(config) {
+  const errors = [];
+  const warnings = [];
+  const prod = config.isProduction === true;
+  const add = (prodOnly, code, env, message) => (prod || !prodOnly ? errors : warnings).push({ code, env, message });
+  const warn = (code, env, message) => warnings.push({ code, env, message });
+
+  if (config.clientHashPepperIsDev) add(true, 'client_hash_pepper_dev', 'CLIENT_HASH_PEPPER', 'CLIENT_HASH_PEPPER 未配置，正在使用内置开发盐（production 禁止）');
+  if (!config.rateLimitEnabled) add(true, 'rate_limit_off', 'RATE_LIMIT', 'RATE_LIMIT=off：限流已关闭（production 禁止）');
+  if (config.adminToken && config.adminToken.length < 32) add(true, 'admin_token_short', 'ADMIN_TOKEN', 'ADMIN_TOKEN 长度 < 32');
+  if (config.adminViewerToken && config.adminViewerToken.length < 32) add(true, 'admin_viewer_token_short', 'ADMIN_VIEWER_TOKEN', 'ADMIN_VIEWER_TOKEN 长度 < 32');
+  if (config.adminToken && config.adminViewerToken && config.adminToken === config.adminViewerToken) add(true, 'admin_tokens_identical', 'ADMIN_VIEWER_TOKEN', 'ADMIN_TOKEN 与 ADMIN_VIEWER_TOKEN 不得相同');
+  if (!config.adminToken) warn('admin_token_missing', 'ADMIN_TOKEN', '管理端未启用（ADMIN_TOKEN 为空 → 管理端写接口 404）');
+  else if (!config.adminViewerToken) warn('admin_viewer_missing', 'ADMIN_VIEWER_TOKEN', '只读令牌未配置（ADMIN_VIEWER_TOKEN 为空 → 仅有 admin 令牌可读）');
+  if (!config.adminToken && config.adminViewerToken) warn('admin_write_missing', 'ADMIN_TOKEN', '仅配置了只读令牌：导出/清理端点返回 404');
+  if ((config.host === '0.0.0.0' || config.host === '::') && !config.trustProxy) warn('public_host_without_trust_proxy', 'TRUST_PROXY', 'HOST 对外开放但 TRUST_PROXY=0：限流将按直连 IP 聚合');
+  // DATA_DIR 不得位于 PUBLIC_DIR 内：否则静态服务可能把 museum.db / images 暴露出去。
+  const dataRel = path.relative(config.publicDir, config.dataDir);
+  const dataInsidePublic = dataRel === '' || (!dataRel.startsWith('..') && !path.isAbsolute(dataRel));
+  if (dataInsidePublic) add(true, 'data_dir_inside_public', 'DATA_DIR', 'DATA_DIR 位于 PUBLIC_DIR 内（production 禁止：数据库可能被静态服务暴露）');
+
+  return { ok: errors.length === 0, errors, warnings, env: config.nodeEnv || 'development' };
 }

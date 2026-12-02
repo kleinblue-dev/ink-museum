@@ -459,3 +459,13 @@ export function openAgent(ctx)            // 墨侍抽屉（由 core 在入口�
 
 ### backend / assets-audio / qa
 按 §4/§7/§10 执行；后端不得改前端；素材不得改代码。
+
+---
+
+## 附录 · v2.1.0 增量契约（不改动 v2.0 报告/量表口径）
+
+- 本规格 v2.0 章节继续有效；`CONTENT.version`、`CONSENT_VERSION`、`REPORT_VERSION`、`PRAGMA user_version=1` 与确定性报告快照**均不变更**。
+- 新增 HTTP 契约（`/api/metrics`、`/api/clients/me[/export]`、`/api/admin/{safety-events,audit,reports}`、health 深检字段与 503）以 `docs/API.md §13` 为准。
+- 管理角色从单令牌扩展为 `admin` / `viewer` 双令牌；`/api/admin/stats` 放宽到 viewer，写端点仍仅 admin；失败桶与审计规则见 `docs/SECURITY.md §12`。
+- 前端新增 `js/api.js#makeRequestId/mapHttpError/getRemoteSummary/exportRemoteData`、`js/diag.js`、`js/confirm.js`、`js/data-export.js`；删除确认不再使用二连击。管理后台 `admin.html` 与 `js/admin/*` 仅 server 模式使用，不进入 standalone。
+- 生产环境变量以 `.env.example` 为准；发布顺序与已知偏差见 `docs/RELEASE.md`。

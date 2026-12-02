@@ -5,7 +5,11 @@
 import { CONTENT } from '../content/content.js';
 import { AUDIO } from '../content/audio.js';
 import { SCREENING_UI } from '../content/report.js';
-import { clearAll, resolveStorage } from './state.js';
+import { listLocalScrolls } from './api.js';
+import { openConfirmDialog } from './confirm.js';
+import { copyText, diagnosticsText } from './diag.js';
+import { dexCountsLine } from './data-export.js';
+import { clearAll, loadReports, resolveStorage } from './state.js';
 import { announce, button, clearNode, closeOverlay, el, openOverlay, toast } from './ui.js';
 
 const SET_STYLES = {
@@ -374,10 +378,30 @@ function setgBuildTutorial(ctx, wrapper) {
 
 function setgBuildData(ctx, wrapper, render) {
   const storage = setgStorage(ctx);
+  const settings = CONTENT.settings || {};
   const nodes = [
-    el('p', { class: 'settings-hint', text: CONTENT.settings.dataHint, style: SET_STYLES.hint })
+    el('p', { class: 'settings-hint', text: settings.dataHint, style: SET_STYLES.hint })
   ];
+
+  const reports = loadReports(storage).length;
+  const scrolls = listLocalScrolls(storage).length;
+  nodes.push(el('p', {
+    class: 'settings-data-local',
+    text: (settings.localCountsLine || '本机：报告 {reports} 份 · 画卷 {scrolls} 幅')
+      .replace('{reports}', String(reports))
+      .replace('{scrolls}', String(scrolls)),
+    style: SET_STYLES.text
+  }));
+
   const actions = el('div', { class: 'settings-actions', style: SET_STYLES.actions });
+  const exportButton = button(settings.exportLocal || '', { class: 'btn settings-export-local' });
+  exportButton.addEventListener('click', async () => {
+    if (!ctx || typeof ctx.exportLocalData !== 'function') return;
+    const result = await ctx.exportLocalData();
+    if (result && result.ok) setgNotify(ctx, settings.localExported);
+  });
+  actions.appendChild(exportButton);
+
   const clearButton = button(CONTENT.about.clearLabel, { class: 'btn settings-clear' });
   let armed = false;
   let timer = 0;
@@ -397,50 +421,137 @@ function setgBuildData(ctx, wrapper, render) {
     clearButton.textContent = CONTENT.about.clearLabel;
     clearAll(storage);
     setgNotify(ctx, CONTENT.about.cleared);
+    render();
   });
   actions.appendChild(clearButton);
+  nodes.push(actions);
 
-  if (setgMode(ctx) === 'server' && ctx && typeof ctx.deleteServerData === 'function') {
-    const cloudButton = button(CONTENT.settings.cloudDelete, { class: 'btn btn--text settings-cloud-clear' });
-    let cloudArmed = false;
-    let cloudTimer = 0;
-    cloudButton.addEventListener('click', () => {
-      if (!cloudArmed) {
-        cloudArmed = true;
-        cloudButton.textContent = SCREENING_UI.confirmDelete;
-        clearTimeout(cloudTimer);
-        cloudTimer = window.setTimeout(() => {
-          cloudArmed = false;
-          cloudButton.textContent = CONTENT.settings.cloudDelete;
-        }, 3200);
-        return;
-      }
-      clearTimeout(cloudTimer);
-      cloudArmed = false;
-      cloudButton.textContent = CONTENT.settings.cloudDelete;
-      const task = ctx.deleteServerData();
-      if (task && typeof task.then === 'function') {
-        task.then(
-          () => setgNotify(ctx, CONTENT.settings.cloudDeleted),
-          () => {}
-        );
+  if (setgMode(ctx) !== 'server' || !ctx || typeof ctx.deleteServerData !== 'function') {
+    return setgSection(settings.dataTitle, nodes);
+  }
+
+  // server 模式：云端块三态。异步只更新文本节点，不整页 render()（避免打断声音区操作）。
+  const cloud = el('div', { class: 'settings-cloud' });
+  const cloudTitle = el('p', { class: 'settings-cloud-title', text: (settings.cloudTitle || '云端（{state}）').replace('{state}', ''), style: SET_STYLES.title });
+  const cloudCounts = el('p', { class: 'settings-cloud-counts', text: '', style: SET_STYLES.text });
+  const cloudHint = el('p', { class: 'settings-cloud-hint', text: settings.cloudHint || '', style: SET_STYLES.hint });
+  const cloudActions = el('div', { class: 'settings-actions', style: SET_STYLES.actions });
+  const retryButton = button(settings.cloudRetry || '', { class: 'btn btn--text settings-cloud-retry' });
+  retryButton.hidden = true;
+  const exportJson = button((settings.exportRemote || '导出云端数据') + ' · JSON', { class: 'btn settings-cloud-export' });
+  const exportCsv = button((settings.exportRemote || '导出云端数据') + ' · CSV', { class: 'btn settings-cloud-export' });
+  exportJson.addEventListener('click', async () => {
+    if (!ctx || typeof ctx.exportRemoteData !== 'function') return;
+    const result = await ctx.exportRemoteData('json');
+    setgNotify(ctx, result && result.ok ? settings.cloudExported : mappingError(result && result.error));
+  });
+  exportCsv.addEventListener('click', async () => {
+    if (!ctx || typeof ctx.exportRemoteData !== 'function') return;
+    const result = await ctx.exportRemoteData('csv');
+    setgNotify(ctx, result && result.ok ? settings.cloudExported : mappingError(result && result.error));
+  });
+  const deleteCloud = button(settings.cloudDelete || '', { class: 'btn btn--text settings-cloud-clear' });
+  let latestCounts = null;
+  deleteCloud.addEventListener('click', () => {
+    openConfirmDialog({
+      title: settings.confirmCloudTitle,
+      lead: settings.confirmCloudLead,
+      counts: latestCounts,
+      body: settings.confirmCloudBody,
+      confirmLabel: settings.confirmDelete,
+      failedTemplate: settings.cloudDeleteFailed,
+      theme: setgTheme,
+      onConfirm: () => ctx.deleteServerData(),
+      onDone: () => {
+        setgNotify(ctx, settings.cloudDeleted);
+        latestCounts = { reports: 0, scrolls: 0, safetyEvents: 0 };
+        cloudCounts.textContent = dexCountsLine(latestCounts);
+        render();
       }
     });
-    actions.appendChild(cloudButton);
+  });
+  cloudActions.appendChild(exportJson);
+  cloudActions.appendChild(exportCsv);
+  cloudActions.appendChild(deleteCloud);
+  cloudActions.appendChild(retryButton);
+  cloud.appendChild(cloudTitle);
+  cloud.appendChild(cloudCounts);
+  cloud.appendChild(cloudHint);
+  cloud.appendChild(cloudActions);
+  nodes.push(cloud);
+
+  function setState(state, counts) {
+    cloudTitle.textContent = (settings.cloudTitle || '云端（{state}）').replace('{state}', state);
+    if (counts) {
+      latestCounts = counts;
+      cloudCounts.textContent = dexCountsLine(counts);
+    } else {
+      cloudCounts.textContent = '';
+    }
   }
-  nodes.push(actions);
-  return setgSection(CONTENT.settings.dataTitle, nodes);
+
+  function load() {
+    retryButton.hidden = true;
+    setState((settings.cloudStates || {}).unreachable || '', null);
+    const task = typeof ctx.getRemoteSummary === 'function' ? ctx.getRemoteSummary() : null;
+    if (!task || typeof task.then !== 'function') {
+      setState((settings.cloudStates || {}).unreachable || '', null);
+      retryButton.hidden = false;
+      return;
+    }
+    task.then(
+      (summary) => {
+        if (!summary) {
+          setState((settings.cloudStates || {}).unreachable || '', null);
+          retryButton.hidden = false;
+          return;
+        }
+        setState((settings.cloudStates || {}).connected || '', summary);
+      },
+      () => {
+        setState((settings.cloudStates || {}).unreachable || '', null);
+        retryButton.hidden = false;
+      }
+    );
+  }
+  retryButton.addEventListener('click', load);
+  // 先显示占位，异步结果只改文本节点
+  setState((settings.cloudStates || {}).unreachable || '', null);
+  load();
+  return setgSection(settings.dataTitle, nodes);
+}
+
+function mappingError(error) {
+  const settings = CONTENT.settings || {};
+  const rid = error && error.rid ? error.rid : '';
+  if (error && error.status === 429) return (CONTENT.errors.rateLimited || '').replace('{sec}', String(error.retryAfterSec || '几'));
+  if (error && error.status >= 500) return (CONTENT.errors.server || '').replace('{rid}', rid);
+  return settings.cloudDeleteFailed || settings.cloudUnreachable || '';
 }
 
 function setgBuildAbout(ctx) {
+  const settings = CONTENT.settings || {};
   const version = CONTENT.about.version || ('v' + CONTENT.version);
   const ethics = CONTENT.ethics || {};
   const about = CONTENT.about || {};
-  return setgSection(CONTENT.settings.versionTitle, [
+  const actions = el('div', { class: 'settings-actions', style: SET_STYLES.actions });
+  const diagButton = button(settings.diagCopy || '', { class: 'btn settings-diag-copy' });
+  diagButton.addEventListener('click', async () => {
+    const ok = await copyText(diagnosticsText(setgStorage(ctx), { version }));
+    if (ok) setgNotify(ctx, settings.diagCopied);
+  });
+  actions.appendChild(diagButton);
+  const contactButton = button(settings.contactRow || '', { class: 'btn settings-contact' });
+  contactButton.addEventListener('click', () => {
+    if (ctx && typeof ctx.openAbout === 'function') ctx.openAbout();
+  });
+  actions.appendChild(contactButton);
+  return setgSection(settings.versionTitle, [
     el('p', { class: 'settings-version', text: version, style: SET_STYLES.version }),
     el('p', { class: 'settings-hint', text: CONTENT.museum.subtitle, style: SET_STYLES.hint }),
-    el('p', { class: 'settings-title-2', text: CONTENT.settings.privacyTitle, style: SET_STYLES.title }),
-    el('p', { class: 'settings-text', text: about.privacy || ethics.privacy || '', style: SET_STYLES.text })
+    el('p', { class: 'settings-title-2', text: settings.privacyTitle, style: SET_STYLES.title }),
+    el('p', { class: 'settings-text', text: about.privacy || ethics.privacy || '', style: SET_STYLES.text }),
+    actions
   ]);
 }
 

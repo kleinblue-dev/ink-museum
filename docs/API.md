@@ -507,3 +507,47 @@ node scripts/check-encoding.mjs                   # UTF-8 无 BOM / 无乱码
 8. **`.env` 加载**：零依赖，不自动读 `.env`；用 `node --env-file=.env server/index.mjs`（Node 原生）注入。
 9. **db.mjs 依赖 `node:sqlite`**：Node 会打印 `ExperimentalWarning`（SPEC 已接受）。Node < 22.5 无法启动。
 10. **单进程存储**：SQLite 适合单实例部署；多实例需外部数据库或共享存储（本期不做）。
+
+---
+
+## 13. v2.1.0 新增 / 变更契约
+
+所有错误体仍是 `{ error: { code, message } }`（无堆栈），所有响应带 `X-Request-Id`。
+
+### 13.1 角色矩阵
+
+| 端点 | 角色 | 桶 | 说明 |
+|---|---|---|---|
+| `GET /api/admin/stats` | viewer / admin | read | **由 admin 放宽到 viewer**；成功回显 `X-Admin-Role` |
+| `GET /api/admin/export` | admin | read | viewer → 401；只配 viewer 时 → 404 |
+| `POST /api/admin/purge` | admin | report | `before > now` → 400 `invalid_time` |
+| `GET /api/admin/safety-events` | viewer | read | 查 `since/until/source/limit/cursor` |
+| `GET /api/admin/audit` | viewer | read | 查 `action/limit/cursor` |
+| `GET /api/admin/reports` | viewer | read | 查 `since/until/kind/safety/limit/cursor` |
+| `GET /api/metrics` | viewer | 豁免 | 访问日志 debug 级 |
+| `GET /api/reports/:id/export` | admin 或 client | read | viewer 令牌 → 401（与错令牌同语义） |
+
+鉴权顺序：405 → 404（未配置令牌 / 只配 viewer 访问写端点）→ 429（失败桶满）→ 401（凭证错，计失败 + 审计）→ 429（读桶）→ 200。失败桶 10 次 / 15 分钟 / IP（`ADMIN_AUTH_LIMIT_*`），成功不计。`admin_audit.action` 新增 `admin_auth_failed`（target 为 NULL）；只读端点不写审计。
+
+### 13.2 新端点
+
+| 方法 | 路径 | 请求 | 成功响应 |
+|---|---|---|---|
+| GET | `/api/health` | — | 浅检：原字段 + `uptimeSec`、`checks.db='ok'`、`features.{adminRoles,metrics,consentVersion}` |
+| GET | `/api/health?deep=1` | 可选 viewer/admin 令牌 | 200 + `X-Health-Depth: deep|shallow`；无/错令牌降级浅检（错令牌仍计失败桶）；深检额外 `dbStats`、`memory`、`config` |
+| GET | `/api/metrics` | viewer | `{time,uptimeSec,http:{requests,byStatus,latencyMs:{p50,p95,max}},rateLimit:{blockedByBucket},admin:{authFailed},safety:{eventsTotal},dbStats,memory}` |
+| GET | `/api/clients/me` | `X-Client-Id` | `{reports,scrolls,safetyEvents}` |
+| GET | `/api/clients/me/export?format=json\|csv` | `X-Client-Id` | 附件 `ink-museum-my-data-<YYYY-MM-DD>.json|csv`；JSON 含 `exportedAt/schemaVersion/app/reports/scrolls/safetyEvents`，不含 clientId 原文与哈希 |
+| GET | `/api/admin/safety-events` | viewer | `{items:[{id,createdAt,source,reasons,reportId}],total,nextCursor}` |
+| GET | `/api/admin/audit` | viewer | `{items:[{id,createdAt,action,target,ipHashPrefix}],total,nextCursor}` |
+| GET | `/api/admin/reports` | viewer | `{items:[{id,kind,generatedAt,phq9,gad7,band,safety,adviceTier,title,consentStore,consentResearch}],total,nextCursor}` |
+
+分页：`limit` 缺省 50、上限 200（超限截断，`abc`/`0` → 400 `invalid_limit`）；`cursor` 为 `o:<offset>` 的 base64url（`cursor=bad` → 400 `invalid_cursor`）；`since >= until` → 400 `invalid_time`；枚举参数非法 → 400 `invalid_source`/`invalid_kind`/`invalid_safety`/`invalid_action`。
+
+### 13.3 既有端点变更
+
+- `POST /api/reports`：`generatedAt > now + 5min` → 400 `invalid_time`（无历史下界）；`consent.version` 可选，提供时必须等于服务端 `CONSENT_VERSION`，否则 400 `invalid_consent`；不落库。
+- `GET /api/admin/export`：`since >= until` → 400 `invalid_time`。
+- 数据库不可用时 `/api/health` → 503 `{error:{code:'db_unavailable'}}` + `checks.db='fail'`；Docker HEALTHCHECK 与 nginx 健康探针据此判 unhealthy。
+- 静态资源全部带 `ETag` / `Last-Modified`；`If-None-Match` / `If-Modified-Since` 命中 → 304 无 body。Cache-Control：`*.html` = `no-cache`；`*.js|*.mjs|*.css` = `public, max-age=0, must-revalidate`；其余 = `public, max-age=3600`。`/api/scrolls/:id/image` 仍为 `max-age=3600`。
+- `CSP_REPORT_URI` 非空时 CSP 末尾追加 `; report-uri <uri>`；未设置时与 `CSP_POLICY` 严格相等。

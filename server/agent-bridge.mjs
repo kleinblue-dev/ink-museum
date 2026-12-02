@@ -85,7 +85,7 @@ export async function loadAgentService({ config, logger = console, env = process
     module = await import('./agent/service.mjs');
   } catch (error) {
     const missing = error && (error.code === 'ERR_MODULE_NOT_FOUND' || error.code === 'MODULE_NOT_FOUND');
-    if (!missing) logger?.warn?.(`[ink-museum] 墨侍服务加载失败，回退内置脚本：${error?.message ?? error}`);
+    if (!missing) logger?.warn?.({ event: 'agent.load_failed', reason: String(error?.message ?? error).slice(0, 200) });
     return { service: createScriptedStubService(), loaded: false, error: missing ? 'missing' : 'load_failed' };
   }
   try {
@@ -100,13 +100,13 @@ export async function loadAgentService({ config, logger = console, env = process
       service = module;
     }
     if (!service || typeof service.chat !== 'function') {
-      logger?.warn?.('[ink-museum] server/agent/service.mjs 未导出 createAgentService/chat，回退内置脚本');
+      logger?.warn?.({ event: 'agent.invalid_export', reason: 'missing createAgentService/chat' });
       return { service: createScriptedStubService(), loaded: false, error: 'invalid_export' };
     }
     if (typeof service.mode !== 'string') service.mode = config?.agentMode ?? 'scripted';
     return { service, loaded: true, error: null };
   } catch (error) {
-    logger?.warn?.(`[ink-museum] 墨侍服务初始化失败，回退内置脚本：${error?.message ?? error}`);
+    logger?.warn?.({ event: 'agent.init_failed', reason: String(error?.message ?? error).slice(0, 200) });
     return { service: createScriptedStubService(), loaded: false, error: 'init_failed' };
   }
 }
@@ -152,7 +152,7 @@ export function createAgentBridge({ config, logger = console, service = null, lo
         fallback: false
       };
     } catch (error) {
-      logger?.warn?.(`[ink-museum] 墨侍服务调用失败，回退脚本：${error?.message ?? error}`);
+      logger?.warn?.({ event: 'agent.fallback', reason: String(error?.message ?? error).slice(0, 200) });
       return {
         reply: scriptedFallbackReply(messages),
         safety: { flag: false, level: 'none', reasons: [] },

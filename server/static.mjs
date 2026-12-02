@@ -30,8 +30,73 @@ export const MIME_TYPES = Object.freeze({
   '.aac': 'audio/aac'
 });
 
+/**
+ * 静态资源白名单（R-14 安全加固）：
+ * - 只允许站点运行期真正需要的入口文件与 5 类资源目录；
+ * - 明确拒绝 server/、docs/、tests/、scripts/、deploy/、.env、package.json 等仓库文件。
+ * - /README.md 与目录 index.html 为兼容既有静态托管测试保留（均为公开内容，不含数据）。
+ */
+export const PUBLIC_EXACT = Object.freeze(new Set([
+  '/index.html', '/admin.html', '/manifest.webmanifest', '/robots.txt', '/.nojekyll', '/README.md'
+]));
+export const PUBLIC_PREFIXES = Object.freeze(['/css/', '/js/', '/content/', '/assets/', '/data/']);
+const PUBLIC_DENY_SEGMENTS = Object.freeze(new Set([
+  'server', 'docs', 'tests', 'scripts', 'deploy', 'node_modules', '_qa-artifacts', 'backups', '.git', '.github'
+]));
+
+/**
+ * 判断规范化后的 pathname 是否允许静态托管。
+ * 入参必须是已 decode 的 pathname；返回 false 即按 404 处理（不泄漏存在性）。
+ * @param {string} pathname
+ */
+export function isPublicPath(pathname) {
+  if (typeof pathname !== 'string' || pathname.length === 0 || !pathname.startsWith('/')) return false;
+  if (pathname.includes('\0') || pathname.includes('\\')) return false;
+  const segments = pathname.split('/').filter((segment) => segment.length > 0);
+  if (segments.some((segment) => segment === '..' || segment === '.')) return false;
+  // 隐藏文件/目录（.git、.env 等）一律拒绝；仅放行根目录 .nojekyll
+  if (segments.some((segment) => segment.startsWith('.') && segment !== '.nojekyll')) return false;
+  const normalized = path.posix.normalize(pathname);
+  if (!normalized.startsWith('/')) return false;
+  if (PUBLIC_EXACT.has(normalized)) return true;
+  for (const prefix of PUBLIC_PREFIXES) {
+    if (normalized.startsWith(prefix)) return true;
+  }
+  // 目录首页（/nested/deep/ → /nested/deep/index.html）可公开，但不得落在仓库私有目录
+  if (normalized.endsWith('/index.html')) {
+    const first = (segments[0] || '').toLowerCase();
+    if (!PUBLIC_DENY_SEGMENTS.has(first)) return true;
+  }
+  return false;
+}
+
 const HTML_CACHE = 'no-cache';
+const REVALIDATE_CACHE = 'public, max-age=0, must-revalidate';
 const ASSET_CACHE = 'public, max-age=3600';
+
+/** 缓存分级：HTML 不缓存；js/mjs/css 每次协商；其余静态资源 1 小时 */
+export function cacheControlFor(extension) {
+  const ext = String(extension || '').toLowerCase();
+  if (ext === '.html' || ext === '.htm') return HTML_CACHE;
+  if (ext === '.js' || ext === '.mjs' || ext === '.css') return REVALIDATE_CACHE;
+  return ASSET_CACHE;
+}
+
+/** If-None-Match / If-Modified-Since 判定 304（弱 ETag 比较，秒级时间） */
+export function isNotModified(req, etag, mtimeMs) {
+  const rawEtag = Array.isArray(req.headers['if-none-match']) ? req.headers['if-none-match'][0] : req.headers['if-none-match'];
+  if (typeof rawEtag === 'string' && rawEtag.trim().length > 0) {
+    const candidates = rawEtag.split(',').map((item) => item.trim().replace(/^W\//, '').replace(/^"|"$/g, ''));
+    if (candidates.includes('*') || candidates.includes(etag.replace(/^W\//, '').replace(/^"|"$/g, ''))) return true;
+  }
+  const rawSince = req.headers['if-modified-since'];
+  if (typeof rawSince === 'string') {
+    const since = Date.parse(rawSince);
+    const modified = Math.floor(mtimeMs / 1000) * 1000;
+    if (Number.isFinite(since) && since >= modified) return true;
+  }
+  return false;
+}
 
 function escapeHtml(value) {
   return String(value)
@@ -130,9 +195,21 @@ export function createStaticHandler({ publicDir, content, logger = console }) {
       sendError(req, res, 400, 'bad_path', '路径包含非法字符');
       return;
     }
+    // 路径穿越单独返回 403（沿用既有语义）；白名单之外但非穿越的路径返回 404，不泄漏存在性
+    if (decoded.includes('\\') || decoded.split('/').includes('..')) {
+      sendForbidden(req, res);
+      return;
+    }
     let relative = decoded.startsWith('/') ? decoded : `/${decoded}`;
     if (relative === '/') relative = '/index.html';
+    else if (relative === '/admin') relative = '/admin.html';
     else if (relative.endsWith('/')) relative = `${relative}index.html`;
+
+    // 白名单之外一律 404（不泄漏 server/docs/tests/scripts/deploy/.env 等存在性）
+    if (!isPublicPath(relative)) {
+      sendNotFound(req, res);
+      return;
+    }
 
     const target = path.resolve(root, `.${relative}`);
     if (!isInside(root, target)) {
@@ -186,14 +263,23 @@ export function createStaticHandler({ publicDir, content, logger = console }) {
       throw error;
     }
 
-    const body = await fsp.readFile(filePath);
     const extension = path.extname(filePath).toLowerCase();
     const mime = MIME_TYPES[extension] ?? 'application/octet-stream';
-    const isHtml = mime.startsWith('text/html');
+    const cacheControl = cacheControlFor(extension);
+    const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+    const lastModified = new Date(Math.floor(stat.mtimeMs / 1000) * 1000).toUTCString();
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', lastModified);
+    res.setHeader('Cache-Control', cacheControl);
+    if (isNotModified(req, etag, stat.mtimeMs)) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
+    const body = await fsp.readFile(filePath);
     res.statusCode = 200;
     res.setHeader('Content-Type', mime);
     res.setHeader('Content-Length', String(body.length));
-    res.setHeader('Cache-Control', isHtml ? HTML_CACHE : ASSET_CACHE);
     if (req.method === 'HEAD') res.end();
     else res.end(body);
   }

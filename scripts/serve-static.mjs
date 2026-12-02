@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isPublicPath } from '../server/static.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || process.env.PORT || 8791);
@@ -28,7 +29,10 @@ http.createServer((req, res) => {
   }
   try {
     let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (urlPath === '/admin') urlPath = '/admin.html';
     if (urlPath.endsWith('/')) urlPath += 'index.html';
+    // 与 server/static.mjs 同一白名单：纯静态预览也不得暴露 server/docs/tests/scripts/deploy
+    if (!isPublicPath(urlPath)) { res.writeHead(404, { ...SEC, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404'); return; }
     const abs = path.resolve(ROOT, '.' + urlPath);
     if (!abs.startsWith(ROOT + path.sep) && abs !== ROOT) { res.writeHead(403, SEC); res.end('403'); return; }
     if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) { res.writeHead(404, { ...SEC, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404'); return; }

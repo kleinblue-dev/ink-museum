@@ -28,8 +28,26 @@ function withTimeout(promise, ms) {
   });
 }
 
-async function fetchJson(url, options, timeoutMs) {
-  const opts = options || {};
+/** 请求 ID：满足服务端 /^[A-Za-z0-9._:-]{8,128}$/；同一请求可跨客户端/服务端日志关联 */
+export function makeRequestId() {
+  let seed = '';
+  try {
+    const bytes = new Uint8Array(4);
+    globalThis.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) seed += bytes[i].toString(16).padStart(2, '0');
+  } catch (err) {
+    seed = String(Math.floor(Math.random() * 0xffffffff)).padStart(8, '0');
+  }
+  return 'im-' + seed + '-' + Date.now().toString(36);
+}
+
+/** fetch + JSON 解析；注入 X-Request-Id，并回传响应中的 rid（R-15） */
+export async function fetchJson(url, options, timeoutMs) {
+  const opts = Object.assign({}, options || {});
+  const headers = Object.assign({}, opts.headers || {});
+  const localRid = makeRequestId();
+  if (!headers['X-Request-Id'] && !headers['x-request-id']) headers['X-Request-Id'] = localRid;
+  opts.headers = headers;
   let controller = null;
   if (typeof AbortController === 'function') {
     controller = new AbortController();
@@ -44,13 +62,35 @@ async function fetchJson(url, options, timeoutMs) {
     } catch (err) {
       data = null;
     }
-    return { response, data };
+    const rid = (response.headers && (response.headers.get('x-request-id') || response.headers.get('X-Request-Id'))) || localRid;
+    return { response, data, rid };
   })();
   try {
     return await withTimeout(task, timeoutMs || HEALTH_TIMEOUT_MS);
   } finally {
     if (controller) controller.abort();
   }
+}
+
+/** HTTP 状态 → 用户文案；null 表示沿用调用方自己的默认文案 */
+export function mapHttpError(status, data, rid, retryAfterSec) {
+  const errors = CONTENT.errors || {};
+  if (status === 429) return (errors.rateLimited || '操作太频繁，请稍后再试。').replace('{sec}', String(retryAfterSec || '几'));
+  if (status === 413) return errors.payloadTooLarge || '内容太多，请精简后再试。';
+  if (status >= 500) return (errors.server || '服务暂时不可用（编号 {rid}）。').replace('{rid}', rid || '');
+  if (status === 0 || status === null || status === undefined) return errors.network || '连接不上，请检查网络后再试。';
+  void data;
+  return null;
+}
+
+function errorFromResult(result, network) {
+  const response = result && result.response;
+  const status = response ? response.status : 0;
+  const data = result && result.data;
+  const code = data && data.error && data.error.code ? data.error.code : 'unknown';
+  const retryAfterRaw = response && response.headers ? response.headers.get('retry-after') : null;
+  const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) || 0 : 0;
+  return { status, code, rid: result && result.rid ? result.rid : null, retryAfterSec, network: Boolean(network) };
 }
 
 // 强制/短路：file://、*.github.io 一律 local（避免 404 红错污染控制台）；
@@ -276,17 +316,23 @@ async function requireServer() {
   return api.mode === 'server';
 }
 
-// POST /api/reports → {id, stored, report} | null
+// POST /api/reports → 成功 {id,stored,report}；失败 {id:null,stored:false,report:null,error}
 export async function saveReportRemote(input) {
-  if (!(await requireServer())) return null;
+  if (!(await requireServer())) {
+    return { id: null, stored: false, report: null, error: { status: 0, code: 'local-mode', rid: null, retryAfterSec: 0, network: false } };
+  }
   const source = input && typeof input === 'object' ? input : {};
+  const consent = {
+    store: Boolean(source.consent && source.consent.store),
+    research: Boolean(source.consent && source.consent.research)
+  };
+  // 门控：只有后端声明支持 consentVersion 时才带上该字段（Pages 先部署、后端后部署也安全）
+  const consentVersion = api.health && api.health.features && api.health.features.consentVersion;
+  if (typeof consentVersion === 'string' && consentVersion.length > 0) consent.version = consentVersion;
   const body = {
     kind: source.kind,
     payload: source.payload || {},
-    consent: {
-      store: Boolean(source.consent && source.consent.store),
-      research: Boolean(source.consent && source.consent.research)
-    },
+    consent,
     generatedAt: source.generatedAt || undefined,
     note: typeof source.note === 'string' ? source.note : undefined
   };
@@ -296,9 +342,9 @@ export async function saveReportRemote(input) {
     if (result.response && (result.response.ok || result.response.status === 201) && result.data) {
       return { id: result.data.id || null, stored: result.data.stored !== false, report: result.data.report || null };
     }
-    return null;
+    return { id: null, stored: false, report: null, error: errorFromResult(result, false) };
   } catch (err) {
-    return null;
+    return { id: null, stored: false, report: null, error: { status: 0, code: 'network', rid: null, retryAfterSec: 0, network: true } };
   }
 }
 
@@ -330,14 +376,72 @@ export async function getReportRemote(id) {
   }
 }
 
-// DELETE /api/clients/me → {deleted:{reports,scrolls}} | null
-export async function deleteRemoteData() {
+// GET /api/clients/me → {reports,scrolls,safetyEvents} | null
+export async function getRemoteSummary() {
   if (!(await requireServer())) return null;
   try {
-    const result = await fetchJson('api/clients/me', { method: 'DELETE', headers: reportHeaders() }, 8000);
+    const result = await fetchJson('api/clients/me', { headers: reportHeaders(), cache: 'no-store' }, 8000);
     if (result.response && result.response.ok && result.data) return result.data;
     return null;
   } catch (err) {
     return null;
+  }
+}
+
+// GET /api/clients/me/export?format= → {ok,filename} | {ok:false,error}
+export async function exportRemoteData(format) {
+  if (!(await requireServer())) return { ok: false, error: { status: 0, code: 'local-mode', rid: null, retryAfterSec: 0, network: false } };
+  const safeFormat = format === 'csv' ? 'csv' : 'json';
+  try {
+    const url = 'api/clients/me/export?format=' + safeFormat;
+    const response = await fetch(url, { headers: reportHeaders() });
+    if (!response.ok) {
+      const text = await response.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch (err) {
+        data = null;
+      }
+      return {
+        ok: false,
+        error: {
+          status: response.status,
+          code: data && data.error && data.error.code ? data.error.code : 'unknown',
+          rid: response.headers.get('x-request-id') || null,
+          retryAfterSec: Number(response.headers.get('retry-after')) || 0,
+          network: false
+        }
+      };
+    }
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = /filename="([^"]+)"/.exec(disposition);
+    const filename = match ? match[1] : 'ink-museum-my-data.' + safeFormat;
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    return { ok: true, filename };
+  } catch (err) {
+    return { ok: false, error: { status: 0, code: 'network', rid: null, retryAfterSec: 0, network: true } };
+  }
+}
+
+// DELETE /api/clients/me → {ok:true,deleted} | {ok:false,error}
+export async function deleteRemoteData() {
+  if (!(await requireServer())) {
+    return { ok: false, error: { status: 0, code: 'local-mode', rid: null, retryAfterSec: 0, network: false } };
+  }
+  try {
+    const result = await fetchJson('api/clients/me', { method: 'DELETE', headers: reportHeaders() }, 8000);
+    if (result.response && result.response.ok && result.data) return { ok: true, deleted: result.data.deleted };
+    return { ok: false, error: errorFromResult(result, false) };
+  } catch (err) {
+    return { ok: false, error: { status: 0, code: 'network', rid: null, retryAfterSec: 0, network: true } };
   }
 }

@@ -1,0 +1,106 @@
+# 墨馆 v2.1 · GitHub Actions CI（质量门，不部署；Pages 发布走 deploy-pages.ps1）
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Node ${{ matrix.node-version }} · test / gates / standalone
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: 环境信息
+        run: node --version && npm --version
+
+      # 零依赖：无需 npm install
+      - name: npm test
+        run: npm test
+
+      - name: validate-content
+        run: node scripts/validate-content.mjs
+
+      - name: check-encoding
+        run: node scripts/check-encoding.mjs
+
+      - name: lint-copy
+        run: node scripts/lint-copy.mjs
+
+      - name: check-size
+        run: node scripts/check-size.mjs
+
+      - name: build-standalone
+        run: node scripts/build-standalone.mjs
+
+      - name: 上传 standalone 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ matrix.node-version }}-${{ github.sha }}
+          path: dist/standalone.html
+          if-no-files-found: error
+          retention-days: 14
+
+  docker:
+    name: Docker build + health smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f deploy/Dockerfile -t ink-museum:ci .
+
+      - name: Run container
+        run: |
+          docker run -d --name mozhu-ci -p 8790:8790 \
+            -e CLIENT_HASH_PEPPER=ci-pepper-0123456789abcdef0123456789abcdef \
+            ink-museum:ci
+
+      - name: Wait for health (≤60s)
+        shell: bash
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8790/api/health > /tmp/im-health.json 2>/dev/null; then
+              grep -q '"ok":true' /tmp/im-health.json && exit 0
+            fi
+            sleep 1
+          done
+          docker logs mozhu-ci
+          exit 1
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f mozhu-ci || true
+
+  units:
+    name: systemd unit syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: systemd-analyze verify
+        run: systemd-analyze verify deploy/mozhu.service deploy/mozhu-backup.service deploy/mozhu-backup.timer

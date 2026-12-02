@@ -1,0 +1,137 @@
+/* 墨馆 v2.1 · 管理后台（去标识视图；无内联样式） */
+:root {
+  color-scheme: light;
+  --paper: #f7f2e7;
+  --paper-2: #efe8da;
+  --ink: #1d1a16;
+  --ink-2: #5c5448;
+  --line: rgba(29, 26, 22, 0.16);
+  --seal: #9e3b2e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.8 "Noto Serif SC", "Songti SC", serif;
+}
+
+.admin-header {
+  padding: 28px 32px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+}
+
+.admin-notice {
+  margin: 6px 0 0;
+  color: var(--seal);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.admin-main { padding: 24px 32px 48px; }
+
+.admin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-tab,
+.admin-logout,
+.btn {
+  min-height: 38px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-tab.is-active {
+  border-color: var(--seal);
+  color: var(--seal);
+}
+
+.admin-role,
+.admin-hint,
+.admin-footnote {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.admin-status { margin: 12px 0; color: var(--seal); font-size: 12px; }
+.admin-status.is-error { color: var(--seal); }
+
+.admin-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 0;
+}
+
+.admin-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+}
+
+.admin-card {
+  display: flex;
+  justify-content: space-between;
+  max-width: 420px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.admin-card-value { font-variant-numeric: tabular-nums; }
+
+.admin-list { margin: 0; padding: 0; list-style: none; }
+
+.admin-list-item,
+.admin-table-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-table-head { color: var(--ink-2); font-size: 12px; }
+.admin-day { margin: 12px 0 4px; font-size: 12px; color: var(--ink-2); }
+.admin-chip { color: var(--seal); }
+.admin-time, .admin-mono { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.admin-empty { color: var(--ink-2); }
+
+.admin-field { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
+.admin-field--check { flex-direction: row; align-items: center; }
+.admin-field input[type="text"],
+.admin-field input[type="password"] {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.admin-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.admin-login-panel { max-width: 440px; }
+.admin-login-panel h2 { margin: 0 0 8px; font-size: 16px; font-weight: 500; letter-spacing: 0.12em; }
+
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }

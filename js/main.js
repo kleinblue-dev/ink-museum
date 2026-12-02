@@ -8,7 +8,9 @@ import { CONTENT } from '../content/content.js';
 import { AGENT } from '../content/agent.js';
 import { EMOTIONS } from '../content/emotions.js';
 import { REPORT, SCREENING_UI } from '../content/report.js';
-import { currentApiMode, deleteRemoteData, ensureApiMode, getReportRemote, listReportsRemote, saveReportRemote, setClientId } from './api.js';
+import { currentApiMode, deleteRemoteData, ensureApiMode, exportRemoteData, getRemoteSummary, getReportRemote, listLocalScrolls, listReportsRemote, saveReportRemote, setClientId } from './api.js';
+import { copyText, diagnosticsText, installDiagnostics } from './diag.js';
+import { buildLocalExportBundle, downloadJson, exportFilename } from './data-export.js';
 import { openAgent } from './agent-ui.js';
 import { createAudioPlayer } from './audio.js';
 import { openGallery } from './gallery.js';
@@ -333,6 +335,7 @@ const ctx = {
       consent: { store: options.store !== false, research: Boolean(options.research) },
       generatedAt: report.generatedAt
     });
+    if (result && result.ok === false && result.error) return { ok: false, error: result.error };
     if (result && result.report) saveReport(storage, result.report);
     return result ? { ok: true, id: result.id || null, stored: result.stored !== false } : null;
   },
@@ -345,8 +348,35 @@ const ctx = {
   getServerReport(id) {
     return getReportRemote(id);
   },
+  getRemoteSummary() {
+    return getRemoteSummary();
+  },
+  exportRemoteData(format) {
+    return exportRemoteData(format);
+  },
+  async exportLocalData() {
+    const bundle = buildLocalExportBundle({
+      reports: loadReports(storage),
+      scrolls: listLocalScrolls(storage),
+      now: Date.now(),
+      appVersion: (CONTENT.about && CONTENT.about.version) || '',
+      contentVersion: CONTENT.version
+    });
+    downloadJson(bundle, exportFilename('ink-museum-my-data'));
+    return { ok: true, filename: exportFilename('ink-museum-my-data') };
+  },
   deleteServerData() {
     return deleteRemoteData();
+  },
+  openAbout() {
+    if (hasOverlay()) closeTopOverlay();
+    window.setTimeout(() => goRoute('about'), 480);
+  },
+  currentStep() {
+    return journey.getStep();
+  },
+  copyDiagnostics() {
+    return copyText(diagnosticsText(storage, { version: (CONTENT.about && CONTENT.about.version) || '' }));
   }
 };
 
@@ -385,6 +415,28 @@ function addAboutSection(parent, title, text) {
   parent.appendChild(section);
 }
 
+/** 关于页「联系与反馈」：只有非空链接才渲染，全部新窗口打开且不自动加载 */
+function addAboutContactSection(parent, about) {
+  const section = el('div', { class: 'about-section about-contact' });
+  section.appendChild(el('h3', { class: 'about-section-title', text: about.contactTitle || '' }));
+  if (about.contactText) section.appendChild(el('p', { class: 'about-text', text: about.contactText }));
+  const links = [
+    { label: about.feedbackLabel, url: about.feedbackUrl },
+    { label: about.emailLabel, url: about.contactEmail ? `mailto:${about.contactEmail}` : '' },
+    { label: about.privacyPolicyLabel, url: about.privacyPolicyUrl }
+  ].filter((item) => item.label && item.url);
+  if (links.length > 0) {
+    const list = el('ul', { class: 'about-links' });
+    for (const item of links) {
+      list.appendChild(el('li', {}, [
+        el('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer', text: item.label })
+      ]));
+    }
+    section.appendChild(list);
+  }
+  parent.appendChild(section);
+}
+
 function buildAboutBody() {
   const about = CONTENT.about || {};
   const ethics = CONTENT.ethics || {};
@@ -419,6 +471,7 @@ function buildAboutBody() {
   }
 
   addAboutSection(wrap, '', about.privacy || ethics.privacy || '');
+  addAboutContactSection(wrap, about);
   addAboutSection(wrap, '', about.credits || ethics.credits || '');
 
   if (about.repo) {
@@ -506,6 +559,13 @@ function openAboutView() {
 }
 
 // ---------- 启动 ----------
+
+installDiagnostics({
+  storage,
+  version: (CONTENT.about && CONTENT.about.version) || '',
+  getStep: () => ctx.currentStep(),
+  userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+});
 
 journey.start({ immediate: true });
 

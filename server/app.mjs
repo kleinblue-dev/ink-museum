@@ -1,9 +1,11 @@
 // 墨馆后端 · 应用组装（HTTP 服务 + v1/v2 路由 + 限流 + 静态托管）
 // 设计：createApp() 可注入配置（测试用临时 DATA_DIR + 端口 0）；index.mjs 负责 CLI 与环境变量。
-// v2：SQLite 存储（server/db.mjs + store.mjs）、报告/历史/导出/删除/管理/墨侍路由（routes-v2.mjs）。
+// v2.1：结构化日志、生产配置自检、health 浅检/深检/503、管理端双令牌鉴权。
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
-import { resolveConfig, SERVER_VERSION } from './config.mjs';
+import { resolveConfig, assertProductionConfig, ConfigError, SERVER_VERSION } from './config.mjs';
 import { content, contentVersion, sceneIdSet } from './content.mjs';
 import {
   HttpError,
@@ -12,10 +14,17 @@ import {
   sendUnknownError,
   readJsonBody,
   readRequestId,
-  clientIp
+  clientIp,
+  decodeCursor,
+  encodeCursor,
+  parseLimitParam
 } from './http-util.mjs';
 import { applySecurityHeaders } from './security.mjs';
 import { createRateLimiter, createNoopLimiter } from './ratelimit.mjs';
+import { createLogger } from './logger.mjs';
+import { createAdminAuth } from './admin-auth.mjs';
+import { createMetrics } from './metrics.mjs';
+import { createAdminRoutes } from './routes-admin.mjs';
 import { openStore, toPublicRecord, toDetailRecord, imageUrlFor, imageTypeOf } from './store.mjs';
 import { createStaticHandler } from './static.mjs';
 import { sha256Hex, isWebpMagic, isPngMagic } from './media.mjs';
@@ -28,7 +37,7 @@ const IDEM_HASH_PREFIX = 'idem:';
 const IMAGE_ROUTE = /^\/api\/scrolls\/([^/]+)\/image\.(webp|png)$/;
 const DETAIL_ROUTE = /^\/api\/scrolls\/([^/]+)$/;
 
-export { clientIp };
+export { clientIp, ConfigError };
 
 export function buildDisplayUrl(host, port) {
   let displayHost = host;
@@ -39,28 +48,7 @@ export function buildDisplayUrl(host, port) {
 }
 
 function parseListLimit(raw, config) {
-  if (raw === null || raw === '') return config.defaultListLimit;
-  if (!/^\d+$/.test(raw)) throw new HttpError(400, 'invalid_limit', 'limit 必须是正整数');
-  const limit = Number(raw);
-  if (!Number.isInteger(limit) || limit < 1) throw new HttpError(400, 'invalid_limit', 'limit 必须是正整数');
-  return Math.min(limit, config.maxListLimit);
-}
-
-function encodeCursor(offset) {
-  return Buffer.from(`o:${offset}`, 'utf8').toString('base64url');
-}
-
-function decodeCursor(raw) {
-  if (raw === null || raw === '') return 0;
-  let text = '';
-  try {
-    text = Buffer.from(raw, 'base64url').toString('utf8');
-  } catch {
-    text = '';
-  }
-  const match = /^o:(\d{1,9})$/.exec(text);
-  if (!match) throw new HttpError(400, 'invalid_cursor', 'cursor 无效（应使用上一次返回的 nextCursor）');
-  return Number(match[1]);
+  return parseLimitParam(raw, config.defaultListLimit, config.maxListLimit);
 }
 
 function decodeIdSegment(raw) {
@@ -90,7 +78,15 @@ export async function createApp(options = {}) {
     ...configOverrides
   } = options ?? {};
   const config = resolveConfig({ env, argv, overrides: configOverrides });
-  const store = await openStore({ dataDir: config.dataDir, logger, now, pepper: config.clientHashPepper });
+  const log = createLogger({ format: config.logFormat, level: config.logLevel, out: logger });
+  const check = assertProductionConfig(config);
+  for (const warning of check.warnings) log.warn({ event: 'config.warn', ...warning });
+  if (!check.ok) {
+    for (const error of check.errors) log.error({ event: 'config.error', ...error });
+    throw new ConfigError(check);
+  }
+
+  const store = await openStore({ dataDir: config.dataDir, logger: log, now, pepper: config.clientHashPepper });
   store.setMeta('schema_version', '2.0.0');
   store.setMeta('content_version', contentVersion);
   store.setMeta('app_version', SERVER_VERSION);
@@ -100,34 +96,63 @@ export async function createApp(options = {}) {
     save: config.rateLimitEnabled ? createRateLimiter({ ...config.saveLimit, name: 'save' }) : createNoopLimiter('save'),
     read: config.rateLimitEnabled ? createRateLimiter({ ...config.readLimit, name: 'read' }) : createNoopLimiter('read'),
     report: config.rateLimitEnabled ? createRateLimiter({ ...config.reportLimit, name: 'report' }) : createNoopLimiter('report'),
-    agent: config.rateLimitEnabled ? createRateLimiter({ ...config.agentLimit, name: 'agent' }) : createNoopLimiter('agent')
+    agent: config.rateLimitEnabled ? createRateLimiter({ ...config.agentLimit, name: 'agent' }) : createNoopLimiter('agent'),
+    adminAuth: config.rateLimitEnabled
+      ? createRateLimiter({ ...config.adminAuthLimit, name: 'adminAuth' })
+      : createNoopLimiter('adminAuth')
   };
 
   let agentBridge;
   if (agentService && typeof agentService.chat === 'function') {
-    agentBridge = createAgentBridge({ config, logger, service: agentService, loaded: agentLoaded });
+    agentBridge = createAgentBridge({ config, logger: log, service: agentService, loaded: agentLoaded });
   } else {
-    const loaded = await loadAgentService({ config, logger, env });
-    agentBridge = createAgentBridge({ config, logger, service: loaded.service, loaded: loaded.loaded });
+    const loaded = await loadAgentService({ config, logger: log, env });
+    agentBridge = createAgentBridge({ config, logger: log, service: loaded.service, loaded: loaded.loaded });
   }
 
-  const v2 = createV2Routes({ config, store, limiters, logger, now, agent: agentBridge });
+  const metrics = createMetrics({ now });
+  const adminAuth = createAdminAuth({ config, limiters, store, log, metrics, now });
+  const v2 = createV2Routes({ config, store, limiters, logger: log, now, agent: agentBridge, adminAuth, metrics });
+  const adminRoutes = createAdminRoutes({
+    config, store, limiters, log, now, adminAuth, metrics,
+    getUptimeSec: () => Math.max(0, Math.floor((currentNow() - startedAtMs) / 1000))
+  });
 
   const serveStatic = config.noStatic
     ? null
-    : createStaticHandler({ publicDir: config.publicDir, content, logger });
+    : createStaticHandler({ publicDir: config.publicDir, content, logger: log });
   /** @type {Map<string, Promise<any>>} 同 key 并发请求合流 */
   const inflight = new Map();
   let boundPort = null;
 
   const currentNow = () => now();
   const createdAtNow = () => new Date(currentNow()).toISOString();
+  const startedAtMs = currentNow();
+
+  function diskWritable() {
+    const probe = path.join(config.dataDir, `.health-probe-${process.pid}`);
+    try {
+      fs.writeFileSync(probe, '1');
+      fs.rmSync(probe, { force: true });
+      return true;
+    } catch {
+      try {
+        fs.rmSync(probe, { force: true });
+      } catch {
+        /* ignore */
+      }
+      return false;
+    }
+  }
 
   function methodNotAllowed(req, res, allow) {
     sendError(req, res, 405, 'method_not_allowed', '不支持的请求方法', { Allow: allow.join(', ') });
   }
 
   function rateLimited(req, res, gate) {
+    res.__bucket = gate.name ?? '?';
+    log.warn({ event: 'ratelimit.blocked', bucket: res.__bucket, rid: req.requestId, retryAfterSec: gate.retryAfterSec });
+    metrics.recordRateLimit(res.__bucket);
     sendError(req, res, 429, 'rate_limited', `请求太频繁，请 ${gate.retryAfterSec} 秒后再试`, {
       'Retry-After': String(gate.retryAfterSec)
     });
@@ -151,8 +176,23 @@ export async function createApp(options = {}) {
     return true;
   }
 
-  function healthPayload() {
-    return {
+  function handleHealth(req, res, url) {
+    const ping = store.ping();
+    if (!ping.ok) {
+      log.error({ event: 'health.db_fail', reason: ping.reason, rid: req.requestId });
+      return sendJson(req, res, 503, {
+        ok: false,
+        version: contentVersion,
+        serverVersion: SERVER_VERSION,
+        db: 'sqlite',
+        checks: { db: 'fail' },
+        error: { code: 'db_unavailable', message: '数据库暂不可用' },
+        time: createdAtNow()
+      });
+    }
+    const wantDeep = url.searchParams.get('deep') === '1';
+    const roles = adminAuth.rolesConfigured();
+    const base = {
       ok: true,
       version: contentVersion,
       mode: 'server',
@@ -165,10 +205,41 @@ export async function createApp(options = {}) {
         reports: true,
         agent: true,
         llm: agentBridge.llmEnabled,
-        admin: Boolean(config.adminToken)
+        admin: roles.admin || roles.viewer,
+        adminRoles: adminAuth.rolesConfiguredList(),
+        metrics: true,
+        consentVersion: config.consentVersion
       },
+      uptimeSec: Math.max(0, Math.floor((currentNow() - startedAtMs) / 1000)),
+      checks: { db: 'ok' },
       time: createdAtNow()
     };
+    if (!wantDeep) return sendJson(req, res, 200, base);
+    const role = adminAuth.checkDeep(req);
+    if (role === null) {
+      res.setHeader('X-Health-Depth', 'shallow');
+      return sendJson(req, res, 200, { ...base, deep: false });
+    }
+    res.setHeader('X-Health-Depth', 'deep');
+    return sendJson(req, res, 200, {
+      ...base,
+      deep: true,
+      role,
+      checks: { db: 'ok', disk: diskWritable() ? 'ok' : 'fail' },
+      dbStats: store.dbStats(),
+      memory: {
+        rssBytes: process.memoryUsage().rss,
+        heapUsedBytes: process.memoryUsage().heapUsed,
+        heapTotalBytes: process.memoryUsage().heapTotal,
+        externalBytes: process.memoryUsage().external
+      },
+      config: {
+        rateLimit: config.rateLimitEnabled,
+        trustProxy: config.trustProxy,
+        adminEnabled: config.adminEnabled,
+        logFormat: config.logFormat
+      }
+    });
   }
 
   function createdPayload(record) {
@@ -344,7 +415,7 @@ export async function createApp(options = {}) {
   }
 
   async function handleRequest(req, res) {
-    applySecurityHeaders(res);
+    applySecurityHeaders(res, config.cspReportUri);
     let url;
     try {
       url = new URL(req.url ?? '/', 'http://localhost');
@@ -357,18 +428,29 @@ export async function createApp(options = {}) {
     const requestId = readRequestId(req);
     req.requestId = requestId;
     res.setHeader('X-Request-Id', requestId);
-    const startedAt = Date.now();
+    const startedAt = currentNow();
     res.on('finish', () => {
-      // 日志脱敏：只记方法/路径/状态/时长/请求 ID，绝不记 body、clientId、note
-      if (pathname.startsWith('/api/')) {
-        logger?.info?.(`[ink-museum] ${req.method} ${pathname} ${res.statusCode} ${Date.now() - startedAt}ms rid=${requestId}`);
+      // 结构化访问日志：只记方法/无 query 路径/状态/时长/请求 ID，绝不记 body、clientId、note、令牌
+      const status = res.statusCode;
+      const ms = Math.max(0, currentNow() - startedAt);
+      const quiet = pathname === '/api/health' || pathname === '/api/metrics';
+      const access = { method: req.method, path: pathname, status, ms, rid: requestId };
+      if (res.__bucket) access.bucket = res.__bucket;
+      if (quiet) log.debug('http.access', access);
+      else log.info('http.access', access);
+      if (!quiet) metrics.recordHttp({ status, ms });
+      if (status >= 400) {
+        const errorRecord = { status, code: res.__errorCode ?? 'unknown', rid: requestId };
+        if (status >= 500 && typeof res.__errorStack === 'string') errorRecord.stack = res.__errorStack;
+        if (status >= 500) log.error('http.error', errorRecord);
+        else log.warn('http.error', errorRecord);
       }
     });
 
     try {
       if (pathname === '/api/health') {
         if (method !== 'GET') return methodNotAllowed(req, res, ['GET', 'HEAD']);
-        return sendJson(req, res, 200, healthPayload());
+        return handleHealth(req, res, url);
       }
       if (pathname === '/api/content') {
         if (method !== 'GET') return methodNotAllowed(req, res, ['GET', 'HEAD']);
@@ -408,8 +490,9 @@ export async function createApp(options = {}) {
         if (!passReadLimit(req, res)) return;
         return handleDetail(req, res, detailMatch[1]);
       }
-      // v2 路由（报告/历史/导出/删除/墨侍/管理端）
+      // v2 路由（报告/历史/导出/删除/墨侍/管理端写接口）→ 管理只读 → 404
       if (await v2.handle(req, res, url, method)) return;
+      if (await adminRoutes.handle(req, res, url, method)) return;
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         return sendError(req, res, 404, 'not_found', '没有这个接口');
       }
@@ -422,12 +505,12 @@ export async function createApp(options = {}) {
         sendError(req, res, error.status, error.code, error.message, error.headers ?? {});
         return;
       }
-      sendUnknownError(req, res, error, logger);
+      sendUnknownError(req, res, error, log);
     }
   }
 
   const server = http.createServer((req, res) => {
-    handleRequest(req, res).catch((error) => sendUnknownError(req, res, error, logger));
+    handleRequest(req, res).catch((error) => sendUnknownError(req, res, error, log));
   });
   server.on('clientError', (error, socket) => {
     if (!socket.writable || socket.writableEnded) {
@@ -497,10 +580,14 @@ export async function createApp(options = {}) {
   return {
     server,
     config,
+    configWarnings: check.warnings,
     content,
     store,
     limiters,
     agent: agentBridge,
+    adminAuth,
+    metrics,
+    log,
     listen,
     close,
     get port() {

@@ -136,7 +136,7 @@ export function migrate(db, { logger = console } = {}) {
     throw error;
   }
   db.exec(`PRAGMA user_version = ${DB_SCHEMA_VERSION}`);
-  logger?.log?.(`[ink-museum] SQLite 迁移完成：user_version ${version} → ${DB_SCHEMA_VERSION}`);
+  logger?.info?.({ event: 'db.migrate', from: version, to: DB_SCHEMA_VERSION });
   return DB_SCHEMA_VERSION;
 }
 
@@ -330,8 +330,8 @@ export async function importLegacyScrolls({ db, dataDir, pepper, logger = consol
 
   const summary = { attempted: true, imported, skipped, totalLines, sourcePath, skippedReasons };
   if (imported > 0 || skipped > 0) {
-    logger?.log?.(`[ink-museum] v1 JSONL 迁移：导入 ${imported} 条，跳过 ${skipped} 条（原文件保留：${sourcePath}）`);
-    if (skipped > 0) logger?.warn?.(`[ink-museum] 迁移跳过原因：${[...new Set(skippedReasons)].join(', ')}`);
+    logger?.info?.({ event: 'db.legacy_import', imported, skipped });
+    if (skipped > 0) logger?.warn?.({ event: 'db.legacy_import_skipped', reasons: [...new Set(skippedReasons)].slice(0, 20).map(String) });
   }
   return summary;
 }

@@ -10,11 +10,11 @@
 # - 非 root 运行（镜像自带 node 用户，uid 1000）。
 # - DATA_DIR=/data 为数据卷（museum.db / images/），PUBLIC_DIR=/app 为前台静态文件根。
 # - HEALTHCHECK 用 Node 内置 fetch 轮询 /api/health，不依赖 curl/wget。
-FROM node:24-slim
+FROM node:24.14-slim
 
 LABEL org.opencontainers.image.title="ink-museum" \
       org.opencontainers.image.description="墨馆 · 水墨小馆（静态前台 + 零依赖 Node API）" \
-      org.opencontainers.image.version="2.0.0" \
+      org.opencontainers.image.version="2.1.1" \
       org.opencontainers.image.licenses="SEE LICENSE IN CREDITS.md"
 
 ENV NODE_ENV=production \
@@ -30,7 +30,7 @@ WORKDIR /app
 # 只复制运行期需要的文件；node_modules / _qa-artifacts / scripts 等由
 # deploy/Dockerfile.dockerignore 排除（Dockerfile 专用 ignore 文件）。
 COPY --chown=node:node package.json ./
-COPY --chown=node:node index.html manifest.webmanifest robots.txt ./
+COPY --chown=node:node index.html admin.html manifest.webmanifest robots.txt ./
 COPY --chown=node:node css ./css
 COPY --chown=node:node js ./js
 COPY --chown=node:node content ./content

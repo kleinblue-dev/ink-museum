@@ -111,6 +111,7 @@ check('instruments.assessment.disclaimer', Boolean(ASSESSMENT && ASSESSMENT.disc
 check('emotions.sixStates', Boolean(EMOTIONS && EMOTIONS.length === 6 && new Set(EMOTIONS.map((e) => e.toneId)).size === 6 && new Set(EMOTIONS.map((e) => e.sceneId)).size === 6), EMOTIONS && EMOTIONS.map((e) => e.id).join(','));
 check('onboarding.threeSteps', Boolean(ONBOARDING && Array.isArray(ONBOARDING.steps) && ONBOARDING.steps.length === 3), ONBOARDING && ONBOARDING.steps && ONBOARDING.steps.map((s) => s.id).join(','));
 check('audio.twoTracks', Boolean(AUDIO && AUDIO.tracks && AUDIO.tracks.length === 2 && AUDIO.tracks.every((t) => typeof t.src === 'string' && t.src.endsWith('.m4a'))), AUDIO && AUDIO.tracks && AUDIO.tracks.map((t) => t.src).join(','));
+check('copy.about.creditsCCBY', Boolean(CONTENT && CONTENT.about && /CC BY 2\.5/.test(CONTENT.about.credits || '') && /CC BY 2\.5/.test(CONTENT.ethics?.credits || '')), '关于页与伦理段均标注 CC BY 2.5');
 
 const failures = checks.filter((c) => c.status === 'fail');
 const pending = checks.filter((c) => c.status === 'pending');

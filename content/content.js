@@ -25,7 +25,7 @@ export const CONTENT = {
     short: '一段与自己的相处 · 不是医疗建议',
     long: '这是一段自我陪伴的练习，不是医疗建议，也不替代专业支持。引导语是提前写好的，不评价你、不诊断你。「心迹」提供的是标准化筛查分数，不是诊断；是否需要就医，请由专业人员判断。墨侍是一段程序，不是医生。你随时可以离开，关掉页面就好。',
     privacy: '作答与墨迹默认只留在这台设备。只有你主动保存或上传时，才会把匿名编号、筛查分数与画卷传到服务器；不含姓名、手机号等身份信息。对话默认不上传。',
-    credits: '背景取自宋元名作，均属公有领域；墨块取自《芥子园画传》（清代刻本，公有领域）；环境声为程序化合成。出处与授权见关于页。'
+    credits: '背景取自宋元名作，均属公有领域；墨块取自《芥子园画传》（清代刻本，公有领域）。环境声：古琴《流水》，Charlie Huang 演奏（Wikimedia Commons，CC BY 2.5）；墨馆剪辑、循环与混音。出处与授权见关于页。'
   },
 
   entry: {
@@ -210,7 +210,15 @@ export const CONTENT = {
     what: '「墨馆」把一段相处放进宋元画里：看一眼此刻，选一幅画待一会儿，落一笔墨，收成一卷。「心迹」提供 PHQ-9 与 GAD-7 两份标准化筛查，生成可打印的报告；墨侍是一段陪聊的程序。这里不打分、不评级、不做诊断。',
     how: '建议戴耳机，慢慢来。入馆约五到八分钟；心迹筛查约三分钟。',
     privacy: '作答、墨迹、报告与对话默认只留在这台设备。只有你主动点保存时，才会以匿名编号存到服务器；不含姓名、手机号等身份信息。你可以随时清除本机记录。',
-    credits: '背景取自宋元名作（公有领域）：富春山居图·黄公望、早春图·郭熙、水图·马远、墨竹图·文同、容膝斋图·倪瓒、寒林平野图·李成、千里江山图·王希孟。墨块取自《芥子园画传》白描页（清代刻本，公有领域）。环境声为程序化合成。整理、程序与整体设计：kleinblue-dev。',
+    credits: '背景取自宋元名作（公有领域）：富春山居图·黄公望、早春图·郭熙、水图·马远、墨竹图·文同、容膝斋图·倪瓒、寒林平野图·李成、千里江山图·王希孟。墨块取自《芥子园画传》白描页（清代刻本，公有领域）。环境声：古琴《流水》，Charlie Huang 演奏（Wikimedia Commons，CC BY 2.5）；墨馆剪辑、循环与混音。整理、程序与整体设计：kleinblue-dev。',
+    contactTitle: '联系与反馈',
+    contactText: '遇到问题时，可以把关于页底部的诊断信息一并附上。',
+    feedbackUrl: 'https://github.com/kleinblue-dev/ink-museum/issues',
+    contactEmail: '',
+    privacyPolicyUrl: '',
+    feedbackLabel: '问题与建议',
+    emailLabel: '邮件',
+    privacyPolicyLabel: '隐私说明',
     prevTitle: '前身',
     prev: [
       { name: '墨间', url: 'https://kleinblue-dev.github.io/mojian/' },
@@ -221,7 +229,16 @@ export const CONTENT = {
     clearLabel: '清空本机记录',
     cleared: '已清空',
     tutorialReplay: '重看新手教程',
-    version: 'v2.0.0'
+    version: 'v2.1.1'
+  },
+
+  errors: {
+    network: '连接不上，请检查网络后再试。',
+    server: '服务暂时不可用，请稍后再试（编号 {rid}）。',
+    rateLimited: '操作太频繁，请 {sec} 秒后再试。',
+    payloadTooLarge: '内容太多，请精简后再试。',
+    unexpected: '刚才出了点状况，已记下诊断信息。',
+    localMode: '本机模式下没有这项操作。'
   },
 
   feedback: {
@@ -239,11 +256,41 @@ export const CONTENT = {
     privacyTitle: '隐私',
     versionTitle: '版本',
     cloudDelete: '删除云端数据',
-    cloudDeleted: '云端数据已删除'
+    cloudDeleted: '云端数据已删除',
+    localCountsLine: '本机：报告 {reports} 份 · 画卷 {scrolls} 幅',
+    cloudTitle: '云端（{state}）',
+    cloudStates: {
+      connected: '已连接',
+      unreachable: '暂不可见',
+      disconnected: '未连接'
+    },
+    cloudCountsLine: '报告 {reports} 份 · 画卷 {scrolls} 幅 · 安全事件 {safetyEvents} 条',
+    cloudCounts: {
+      reports: '报告 {n} 份',
+      scrolls: '画卷 {n} 幅',
+      safetyEvents: '安全事件 {n} 条'
+    },
+    cloudHint: '云端以匿名编号保存，不含身份信息；诊断信息不属于用户内容，清空本机记录后仍可复制。',
+    exportLocal: '导出本机数据',
+    exportRemote: '导出云端数据',
+    cloudUnreachable: '云端暂不可见。',
+    cloudRetry: '再试一次',
+    confirmCloudTitle: '删除云端数据',
+    confirmCloudLead: '将删除这台设备对应匿名编号下的：',
+    confirmCloudBody: '删除后无法恢复。本机记录不受影响。',
+    confirmDelete: '确认删除',
+    cloudDeleteFailed: '没删成。请稍后再试，或联系我们（编号 {rid}）。',
+    localExported: '本机数据已导出。',
+    cloudExported: '云端数据已导出。',
+    contactRow: '联系与反馈',
+    aboutButton: '关于墨馆',
+    diagCopy: '复制诊断信息',
+    diagCopied: '诊断信息已复制。'
   },
 
   ui: {
     back: '返回',
+    cancel: '取消',
     undo: '撤销',
     clear: '重来',
     brush: '笔',

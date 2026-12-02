@@ -5,10 +5,15 @@
 // - v1 JSONL 一次性迁移见 db.mjs#importLegacyScrolls（保留原文件）
 // - 对外仍保留 v1 store 的形状（toPublicRecord / toDetailRecord / list / stats），v1 API 响应兼容
 import crypto from 'node:crypto';
+import { statSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { openDatabase, importLegacyScrolls, clientHashOf } from './db.mjs';
 import { DEV_CLIENT_HASH_PEPPER } from './config.mjs';
+import { reportSummary } from './reports.mjs';
+
+/** 安全事件原因白名单：只输出枚举形式，绝不输出原文 */
+const SAFETY_REASON_PATTERN = /^[a-z0-9_]{1,64}$/i;
 
 /** 图片实际类型（webp|png）——文件扩展名 / URL 扩展名都以此为准 */
 export function imageTypeOf(record) {
@@ -180,6 +185,10 @@ export async function openStore({ dataDir, logger = console, now = Date.now, pep
     getReport: db.prepare('SELECT * FROM reports WHERE id = ?'),
     listReportsByClient: db.prepare('SELECT * FROM reports WHERE client_hash = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'),
     countReportsByClient: db.prepare('SELECT COUNT(*) AS c FROM reports WHERE client_hash = ?'),
+    countScrollsByClient: db.prepare('SELECT COUNT(*) AS c FROM scrolls WHERE client_hash = ?'),
+    countSafetyByClient: db.prepare('SELECT COUNT(*) AS c FROM safety_events WHERE client_hash = ?'),
+    listScrollsByClient: db.prepare('SELECT * FROM scrolls WHERE client_hash = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'),
+    listSafetyEventsByClient: db.prepare('SELECT * FROM safety_events WHERE client_hash = ? ORDER BY created_at DESC, id DESC LIMIT ?'),
     listScreeningHistory: db.prepare("SELECT report_json, generated_at FROM reports WHERE client_hash = ? AND kind = 'screening' ORDER BY created_at DESC, rowid DESC LIMIT ?"),
     deleteReportsByClient: db.prepare('DELETE FROM reports WHERE client_hash = ?'),
     deleteScrollsByClient: db.prepare('DELETE FROM scrolls WHERE client_hash = ?'),
@@ -188,6 +197,7 @@ export async function openStore({ dataDir, logger = console, now = Date.now, pep
     insertSafety: db.prepare('INSERT INTO safety_events (report_id, client_hash, created_at, reasons_json, source) VALUES (?, ?, ?, ?, ?)'),
     countSafety: db.prepare('SELECT COUNT(*) AS c FROM safety_events'),
     countReports: db.prepare('SELECT COUNT(*) AS c FROM reports'),
+    countAudit: db.prepare('SELECT COUNT(*) AS c FROM admin_audit'),
     countReportsByKind: db.prepare('SELECT kind, COUNT(*) AS c FROM reports GROUP BY kind'),
     countFlaggedReports: db.prepare('SELECT COUNT(*) AS c FROM reports WHERE safety_flag = 1'),
     countResearchReports: db.prepare('SELECT COUNT(*) AS c FROM reports WHERE consent_research = 1 AND consent_store = 1'),
@@ -427,11 +437,182 @@ export async function openStore({ dataDir, logger = console, now = Date.now, pep
     }));
   }
 
+  /** 深检探库：同步 SELECT 1；上界由 busy_timeout 决定（node:sqlite 无语句级超时） */
+  function ping() {
+    const startedAt = Date.now();
+    try {
+      db.prepare('SELECT 1 AS ok FROM schema_meta LIMIT 1').get();
+      return { ok: true, ms: Date.now() - startedAt };
+    } catch (error) {
+      return { ok: false, reason: typeof error?.code === 'string' ? error.code : 'db_unavailable' };
+    }
+  }
+
+  /** 深检用库体积与计数（只有数值，不含 PII） */
+  function dbStats() {
+    const safeStat = (file) => {
+      try {
+        return Number(statSync(file).size);
+      } catch {
+        return 0;
+      }
+    };
+    return {
+      sizeBytes: safeStat(database.dbPath),
+      walBytes: safeStat(`${database.dbPath}-wal`),
+      reports: Number(stmt.countReports.get().c),
+      scrolls: Number(stmt.countScrolls.get().c),
+      safetyEvents: Number(stmt.countSafety.get().c),
+      auditEvents: Number(stmt.countAudit.get().c)
+    };
+  }
+
+  function countScrollsByClient(clientHash) {
+    return Number(stmt.countScrollsByClient.get(String(clientHash)).c);
+  }
+
+  function countSafetyByClient(clientHash) {
+    return Number(stmt.countSafetyByClient.get(String(clientHash)).c);
+  }
+
+  function listScrollsByClient(clientHash, limit = 200) {
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 200, 1000));
+    return stmt.listScrollsByClient.all(String(clientHash), safeLimit).map((row) => {
+      const record = scrollRowToRecord(row);
+      const detail = toDetailRecord(record);
+      const { clientIdHash, ...rest } = detail;
+      void clientIdHash;
+      return {
+        ...rest,
+        image: {
+          type: record.image?.type ?? 'webp',
+          mime: record.image?.mime ?? 'image/webp',
+          bytes: Number(record.image?.bytes ?? 0),
+          sha256: record.image?.sha256 ?? ''
+        },
+        imageUrl: imageUrlFor(record)
+      };
+    });
+  }
+
+  function listSafetyEventsByClient(clientHash, limit = 200) {
+    const safeLimit = Math.max(1, Math.min(Number(limit) || 200, 1000));
+    return stmt.listSafetyEventsByClient.all(String(clientHash), safeLimit).map((row) => ({
+      createdAt: row.created_at,
+      reasons: parseSafetyReasons(row.reasons_json),
+      source: row.source ?? 'report'
+    }));
+  }
+
+  /** 白名单 SQL 片段：值一律 ? 绑定，杜绝注入 */
+  function buildFilter({ since = null, until = null, column = 'created_at' } = {}) {
+    const safeColumn = ['created_at', 'generated_at'].includes(column) ? column : 'created_at';
+    const clauses = [];
+    const values = [];
+    if (since !== null && since !== undefined) {
+      clauses.push(`${safeColumn} >= ?`);
+      values.push(String(since));
+    }
+    if (until !== null && until !== undefined) {
+      clauses.push(`${safeColumn} <= ?`);
+      values.push(String(until));
+    }
+    return { where: clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '', values };
+  }
+
+  function parseSafetyReasons(raw) {
+    try {
+      const parsed = typeof raw === 'string' && raw.length > 0 ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((item) => typeof item === 'string' && SAFETY_REASON_PATTERN.test(item)).slice(0, 20)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 管理只读：安全事件分页（去标识，仅枚举原因） */
+  function listSafetyEventsPage({ since = null, until = null, source = null, limit = 50, offset = 0 } = {}) {
+    const filter = buildFilter({ since, until, column: 'created_at' });
+    const sourceClause = source === 'report' || source === 'agent' ? ' AND source = ?' : '';
+    const where = filter.where === ''
+      ? (sourceClause.length > 0 ? ` WHERE 1=1${sourceClause}` : '')
+      : `${filter.where}${sourceClause}`;
+    const values = [...filter.values];
+    if (sourceClause.length > 0) values.push(source);
+    const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM safety_events${where}`).get(...values).c);
+    const rows = db.prepare(`SELECT * FROM safety_events${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset);
+    return {
+      total,
+      items: rows.map((row) => ({
+        id: Number(row.id),
+        createdAt: row.created_at,
+        source: row.source ?? 'report',
+        reasons: parseSafetyReasons(row.reasons_json),
+        reportId: row.report_id ?? null
+      }))
+    };
+  }
+
+  /** 管理只读：审计分页（只给 ipHash 前 8 位） */
+  function listAuditPage({ limit = 50, offset = 0, action = null } = {}) {
+    const where = typeof action === 'string' && action.length > 0 ? ' WHERE action = ?' : '';
+    const values = where.length > 0 ? [action] : [];
+    const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM admin_audit${where}`).get(...values).c);
+    const rows = db.prepare(`SELECT * FROM admin_audit${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset);
+    return {
+      total,
+      items: rows.map((row) => ({
+        id: Number(row.id),
+        createdAt: row.created_at,
+        action: row.action,
+        target: row.target ?? null,
+        ipHashPrefix: typeof row.ip_hash === 'string' ? row.ip_hash.slice(0, 8) : null
+      }))
+    };
+  }
+
+  /** 管理只读：报告分页（不输出 client_hash / user_note / report_json） */
+  function listReportsAdminPage({ since = null, until = null, kind = null, safety = null, limit = 50, offset = 0 } = {}) {
+    const filter = buildFilter({ since, until, column: 'generated_at' });
+    const clauses = filter.where === '' ? [] : [filter.where.slice(7)];
+    const values = [...filter.values];
+    if (kind === 'screening' || kind === 'journey') {
+      clauses.push('kind = ?');
+      values.push(kind);
+    }
+    if (safety === 0 || safety === 1) {
+      clauses.push('safety_flag = ?');
+      values.push(safety);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+    const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM reports${where}`).get(...values).c);
+    const rows = db.prepare(`SELECT * FROM reports${where} ORDER BY generated_at DESC, rowid DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset);
+    const items = [];
+    for (const row of rows) {
+      const record = reportRowToRecord(row);
+      const summary = reportSummary(record.report);
+      if (summary === null) continue;
+      items.push({
+        ...summary,
+        consentStore: record.consentStore,
+        consentResearch: record.consentResearch
+      });
+    }
+    return { total, items };
+  }
+
   async function flush() {
     /* node:sqlite 同步写；WAL 由 SQLite 保证，checkpoint 在 close 时做 */
   }
 
+  let closed = false;
   async function close() {
+    if (closed) return;
+    closed = true;
     database.close();
   }
 
@@ -453,6 +634,15 @@ export async function openStore({ dataDir, logger = console, now = Date.now, pep
     getReport,
     listReportsByClient,
     countReportsByClient,
+    countScrollsByClient,
+    countSafetyByClient,
+    listScrollsByClient,
+    listSafetyEventsByClient,
+    listSafetyEventsPage,
+    listReportsAdminPage,
+    listAuditPage,
+    ping,
+    dbStats,
     listScreeningHistory,
     deleteClientData,
     insertSafetyEvent,
